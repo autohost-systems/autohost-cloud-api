@@ -173,8 +173,6 @@ tags:
       sources). Paths are relative to the shared folder, and visitors never see where it lives on the node.
       What a visitor can do depends on the share's permission: `read` (list, download, stream), `write`
       (also create folders and upload) or `editor` (also delete).
-  - name: Tailscale Funnel
-    description: Exposing node containers to the internet through Tailscale Funnel.
   - name: Caddy routes
     description: |
       Reverse-proxy routes served by Caddy on a node. The API stores each route and sends the node a
@@ -5320,9 +5318,6 @@ paths:
                   format: password
                   minLength: 8
                   maxLength: 72
-                funnel_enabled:
-                  type: boolean
-                  description: Also publish the share on the internet through Tailscale Funnel.
       responses:
         "201":
           description: Share created.
@@ -5381,8 +5376,6 @@ paths:
                 regenerate_password:
                   type: boolean
                   description: Replace the password with a new random one.
-                funnel_enabled:
-                  type: boolean
       responses:
         "200":
           description: The updated share.
@@ -5735,163 +5728,6 @@ paths:
           $ref: "#/components/responses/SharePermissionDenied"
         "424":
           $ref: "#/components/responses/FileAgentError"
-
-  /v1/tailscale-funnel/status:
-    get:
-      tags: [Tailscale Funnel]
-      operationId: getFunnelStatus
-      summary: Get the Funnel configuration and routes
-      description: Admins see every route; other users see routes to nodes where they have `network:read`.
-      responses:
-        "200":
-          description: Funnel status.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [funnel_dns_name, allowed_ports, routes]
-                properties:
-                  funnel_dns_name:
-                    type: string
-                    description: Public Tailscale DNS name of the API's host.
-                    examples: [autohost.tail1234.ts.net]
-                  allowed_ports:
-                    type: array
-                    items:
-                      type: integer
-                    examples: [[443, 8443, 10000]]
-                  routes:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/FunnelRoute"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/tailscale-funnel/config:
-    post:
-      tags: [Tailscale Funnel]
-      operationId: setFunnelConfig
-      summary: Set the Funnel DNS name (admin)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [funnel_dns_name]
-              properties:
-                funnel_dns_name:
-                  type: string
-      responses:
-        "200":
-          description: Saved.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  funnel_dns_name:
-                    type: string
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/ResourceForbidden"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /v1/tailscale-funnel/routes:
-    post:
-      tags: [Tailscale Funnel]
-      operationId: setFunnelRoute
-      summary: Publish a container through Funnel
-      description: |
-        Routes `https://<funnel_dns_name>:<funnel_port><path_prefix>` to `container_port` on the target node
-        (over the VPN). Requires `network:manage` on the target node; replacing an existing route at the
-        same port and path also requires it on that route's node. Unknown `funnel_port` values become 443.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [target_node_id, container_port]
-              properties:
-                funnel_port:
-                  type: integer
-                  enum: [443, 8443, 10000]
-                  default: 443
-                path_prefix:
-                  type: string
-                  default: /
-                  examples: [/app]
-                target_node_id:
-                  type: string
-                  format: uuid
-                container_port:
-                  type: integer
-                  minimum: 1
-                  maximum: 65535
-                container_id:
-                  type: string
-                container_name:
-                  type: string
-                container_image:
-                  type: string
-      responses:
-        "200":
-          description: The route.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FunnelRoute"
-        "400":
-          description: Invalid port or path prefix, or the node has no usable IP.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/ResourceForbidden"
-        "404":
-          description: The target node does not exist.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /v1/tailscale-funnel/routes/{routeId}:
-    delete:
-      tags: [Tailscale Funnel]
-      operationId: deleteFunnelRoute
-      summary: Stop publishing a container
-      description: Requires being an admin or having `network:manage` on the route's target node.
-      parameters:
-        - name: routeId
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        "204":
-          description: Removed.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/ResourceForbidden"
-        "404":
-          description: Unknown route.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "500":
-          $ref: "#/components/responses/InternalError"
 
   /v1/caddy-routes/{nodeId}:
     parameters:
@@ -6444,7 +6280,7 @@ paths:
       operationId: reportVPNStatus
       summary: Report the node's VPN IP (agent)
       description: |
-        Stores the node's VPN address, used to reach it from the API (Funnel, Cloudflare Tunnel). An empty
+        Stores the node's VPN address, used to reach it from the API (Cloudflare Tunnel, file shares). An empty
         `ip_vpn` clears it.
       security:
         - nodeToken: []
@@ -12068,7 +11904,7 @@ components:
 
     FolderShare:
       type: object
-      required: [id, owner_id, node_id, node_name, folder_path, title, permission, funnel_enabled, created_at, updated_at]
+      required: [id, owner_id, node_id, node_name, folder_path, title, permission, created_at, updated_at]
       properties:
         id:
           type: string
@@ -12087,11 +11923,6 @@ components:
           type: string
         permission:
           $ref: "#/components/schemas/SharePermission"
-        funnel_enabled:
-          type: boolean
-        funnel_url:
-          type: string
-          description: Public internet URL, when published through Funnel.
         created_at:
           type: string
           format: date-time
@@ -12107,42 +11938,6 @@ components:
             password:
               type: string
               description: Plaintext password. Only present when it was just set or regenerated.
-
-    FunnelRoute:
-      type: object
-      required: [id, funnel_port, path_prefix, public_url, target_node_id, target_node_name, target_ip, container_port, upstream, created_at]
-      properties:
-        id:
-          type: string
-        funnel_port:
-          type: integer
-          enum: [443, 8443, 10000]
-        path_prefix:
-          type: string
-        public_url:
-          type: string
-          format: uri
-        target_node_id:
-          type: string
-          format: uuid
-        target_node_name:
-          type: string
-        target_ip:
-          type: string
-        container_port:
-          type: integer
-        upstream:
-          type: string
-          examples: ["http://100.64.0.5:8080"]
-        container_id:
-          type: string
-        container_name:
-          type: string
-        container_image:
-          type: string
-        created_at:
-          type: string
-          format: date-time
 
     CaddyTLSMode:
       type: string

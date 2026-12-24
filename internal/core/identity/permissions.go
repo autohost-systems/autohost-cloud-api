@@ -61,7 +61,7 @@ const (
 	PermLogsRead   = "logs:read"
 	PermLogsManage = "logs:manage"
 
-	// Network, Reverse Proxy (Caddy), Cloudflare Tunnel & Tailscale Funnel
+	// Network, Reverse Proxy (Caddy) & Cloudflare Tunnel
 	PermNetworkRead   = "network:read"
 	PermNetworkManage = "network:manage"
 
@@ -307,7 +307,7 @@ func GetPermissionsCatalog() *PermissionsCatalog {
 					{Key: PermFilesRead, Label: "Read & download files", Description: "Browse directories, download files, and stream media."},
 					{Key: PermFilesWrite, Label: "Upload files & create folders", Description: "Upload files, create directories, and transfer files to the node."},
 					{Key: PermFilesDelete, Label: "Delete files", Description: "Delete files and folders from the node filesystem.", Danger: true},
-					{Key: PermFilesShare, Label: "Share folders (Links / Funnel)", Description: "Create, edit, and revoke password-protected public links."},
+					{Key: PermFilesShare, Label: "Share folders (links)", Description: "Create, edit, and revoke password-protected public links."},
 				},
 			},
 			{
@@ -332,10 +332,10 @@ func GetPermissionsCatalog() *PermissionsCatalog {
 			{
 				Module:      "network",
 				Label:       "Network, Reverse Proxy & Tunnels",
-				Description: "Network stats, Caddy routes, Cloudflare Tunnel, and Tailscale Funnel.",
+				Description: "Network stats, Caddy routes and Cloudflare Tunnel.",
 				Permissions: []PermissionItem{
 					{Key: PermNetworkRead, Label: "View network & routes", Description: "View network interfaces, listening ports, Caddy routes, and tunnels."},
-					{Key: PermNetworkManage, Label: "Manage routes & tunnels", Description: "Create, modify, and delete Caddy routes, Cloudflare Tunnel, and Funnel."},
+					{Key: PermNetworkManage, Label: "Manage routes & tunnels", Description: "Create, modify, and delete Caddy routes and Cloudflare Tunnel."},
 				},
 			},
 			{

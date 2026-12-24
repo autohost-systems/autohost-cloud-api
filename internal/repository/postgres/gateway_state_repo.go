@@ -26,7 +26,6 @@ func NewGatewayStateRepository(db *sqlx.DB) *GatewayStateRepository {
 }
 
 const (
-	settingFunnelDNSName  = "funnel.dns_name"
 	settingCFTunnelID     = "cloudflare.tunnel_id"
 	settingCFTunnelName   = "cloudflare.tunnel_name"
 	settingCFBaseDomain   = "cloudflare.base_domain"
@@ -53,52 +52,27 @@ func setSetting(ctx context.Context, tx *sqlx.Tx, key, value string) error {
 	return err
 }
 
-// ─── Shares + Funnel ─────────────────────────────────────────────────────────
+// ─── Shares ──────────────────────────────────────────────────────────────────
 
 type fileShareRow struct {
-	ID            string    `db:"id"`
-	OwnerID       string    `db:"owner_id"`
-	NodeID        string    `db:"node_id"`
-	NodeName      string    `db:"node_name"`
-	FolderPath    string    `db:"folder_path"`
-	Title         string    `db:"title"`
-	Permission    string    `db:"permission"`
-	PasswordHash  string    `db:"password_hash"`
-	FunnelEnabled bool      `db:"funnel_enabled"`
-	FunnelURL     string    `db:"funnel_url"`
-	CreatedAt     time.Time `db:"created_at"`
-	UpdatedAt     time.Time `db:"updated_at"`
+	ID           string    `db:"id"`
+	OwnerID      string    `db:"owner_id"`
+	NodeID       string    `db:"node_id"`
+	NodeName     string    `db:"node_name"`
+	FolderPath   string    `db:"folder_path"`
+	Title        string    `db:"title"`
+	Permission   string    `db:"permission"`
+	PasswordHash string    `db:"password_hash"`
+	CreatedAt    time.Time `db:"created_at"`
+	UpdatedAt    time.Time `db:"updated_at"`
 }
 
-type funnelRouteRow struct {
-	ID             string    `db:"id"`
-	FunnelPort     int       `db:"funnel_port"`
-	PathPrefix     string    `db:"path_prefix"`
-	PublicURL      string    `db:"public_url"`
-	TargetNodeID   string    `db:"target_node_id"`
-	TargetNodeName string    `db:"target_node_name"`
-	TargetIP       string    `db:"target_ip"`
-	ContainerPort  int       `db:"container_port"`
-	Upstream       string    `db:"upstream"`
-	ContainerID    string    `db:"container_id"`
-	ContainerName  string    `db:"container_name"`
-	ContainerImage string    `db:"container_image"`
-	CreatedAt      time.Time `db:"created_at"`
-}
-
-func (r *GatewayStateRepository) LoadShareFunnelState(ctx context.Context) (*network.ShareFunnelState, error) {
-	st := &network.ShareFunnelState{Shares: []*network.SharedFolderLink{}, FunnelRoutes: []*network.TailscaleFunnelRoute{}}
-
-	dns, err := getSetting(ctx, r.db, settingFunnelDNSName)
-	if err != nil {
-		return nil, err
-	}
-	st.FunnelDNSName = dns
-
+func (r *GatewayStateRepository) LoadShareState(ctx context.Context) (*network.ShareState, error) {
+	st := &network.ShareState{Shares: []*network.SharedFolderLink{}}
 	var shares []fileShareRow
 	if err := r.db.SelectContext(ctx, &shares, `
 		SELECT id, owner_id, node_id, node_name, folder_path, title, permission, password_hash,
-		       funnel_enabled, funnel_url, created_at, updated_at
+		       created_at, updated_at
 		FROM file_shares ORDER BY created_at`); err != nil {
 		return nil, fmt.Errorf("load file shares: %w", err)
 	}
@@ -106,38 +80,18 @@ func (r *GatewayStateRepository) LoadShareFunnelState(ctx context.Context) (*net
 		st.Shares = append(st.Shares, &network.SharedFolderLink{
 			ID: s.ID, OwnerID: s.OwnerID, NodeID: s.NodeID, NodeName: s.NodeName, FolderPath: s.FolderPath,
 			Title: s.Title, Permission: network.SharePermission(s.Permission), PasswordHash: s.PasswordHash,
-			FunnelEnabled: s.FunnelEnabled, FunnelURL: s.FunnelURL, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
-		})
-	}
-
-	var routes []funnelRouteRow
-	if err := r.db.SelectContext(ctx, &routes, `
-		SELECT id, funnel_port, path_prefix, public_url, target_node_id, target_node_name, target_ip,
-		       container_port, upstream, container_id, container_name, container_image, created_at
-		FROM funnel_routes ORDER BY created_at`); err != nil {
-		return nil, fmt.Errorf("load funnel routes: %w", err)
-	}
-	for _, rt := range routes {
-		st.FunnelRoutes = append(st.FunnelRoutes, &network.TailscaleFunnelRoute{
-			ID: rt.ID, FunnelPort: rt.FunnelPort, PathPrefix: rt.PathPrefix, PublicURL: rt.PublicURL,
-			TargetNodeID: rt.TargetNodeID, TargetNodeName: rt.TargetNodeName, TargetIP: rt.TargetIP,
-			ContainerPort: rt.ContainerPort, Upstream: rt.Upstream, ContainerID: rt.ContainerID,
-			ContainerName: rt.ContainerName, ContainerImage: rt.ContainerImage, CreatedAt: rt.CreatedAt,
+			CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 		})
 	}
 	return st, nil
 }
 
-func (r *GatewayStateRepository) SaveShareFunnelState(ctx context.Context, st *network.ShareFunnelState) error {
+func (r *GatewayStateRepository) SaveShareState(ctx context.Context, st *network.ShareState) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-
-	if err := setSetting(ctx, tx, settingFunnelDNSName, st.FunnelDNSName); err != nil {
-		return err
-	}
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM file_shares`); err != nil {
 		return err
@@ -149,35 +103,14 @@ func (r *GatewayStateRepository) SaveShareFunnelState(ctx context.Context, st *n
 		// INSERT ... SELECT WHERE EXISTS skips shares whose node/owner was deleted meanwhile.
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO file_shares (id, owner_id, node_id, node_name, folder_path, title, permission,
-			                         password_hash, funnel_enabled, funnel_url, created_at, updated_at)
-			SELECT $1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, $12
+			                         password_hash, created_at, updated_at)
+			SELECT $1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10
 			WHERE EXISTS (SELECT 1 FROM nodes WHERE id = $3::uuid)
 			  AND EXISTS (SELECT 1 FROM users WHERE id = $2::uuid)`,
 			s.ID, s.OwnerID, s.NodeID, s.NodeName, s.FolderPath, s.Title, string(s.Permission),
-			s.PasswordHash, s.FunnelEnabled, s.FunnelURL, nonZeroTime(s.CreatedAt), nonZeroTime(s.UpdatedAt),
+			s.PasswordHash, nonZeroTime(s.CreatedAt), nonZeroTime(s.UpdatedAt),
 		); err != nil {
 			return fmt.Errorf("save share %s: %w", s.ID, err)
-		}
-	}
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM funnel_routes`); err != nil {
-		return err
-	}
-	for _, rt := range st.FunnelRoutes {
-		if !isUUID(rt.TargetNodeID) {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO funnel_routes (id, funnel_port, path_prefix, public_url, target_node_id, target_node_name,
-			                           target_ip, container_port, upstream, container_id, container_name,
-			                           container_image, created_at)
-			SELECT $1, $2, $3, $4, $5::uuid, $6, $7, $8, $9, $10, $11, $12, $13
-			WHERE EXISTS (SELECT 1 FROM nodes WHERE id = $5::uuid)`,
-			rt.ID, rt.FunnelPort, rt.PathPrefix, rt.PublicURL, rt.TargetNodeID, rt.TargetNodeName, rt.TargetIP,
-			rt.ContainerPort, rt.Upstream, rt.ContainerID, rt.ContainerName, rt.ContainerImage,
-			nonZeroTime(rt.CreatedAt),
-		); err != nil {
-			return fmt.Errorf("save funnel route %s: %w", rt.ID, err)
 		}
 	}
 	return tx.Commit()

@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,19 +18,16 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/arturo/autohost-cloud-api/internal/core/identity"
-	"github.com/arturo/autohost-cloud-api/internal/core/jobs"
 	"github.com/arturo/autohost-cloud-api/internal/core/network"
 	"github.com/arturo/autohost-cloud-api/internal/core/node"
-	"github.com/arturo/autohost-cloud-api/internal/dispatcher"
 	"github.com/arturo/autohost-cloud-api/internal/handler/middleware"
 	"github.com/arturo/autohost-cloud-api/internal/platform"
 )
 
 // Domain types live in core/network; aliases keep this handler's code readable.
 type (
-	SharePermission      = network.SharePermission
-	SharedFolderLink     = network.SharedFolderLink
-	TailscaleFunnelRoute = network.TailscaleFunnelRoute
+	SharePermission  = network.SharePermission
+	SharedFolderLink = network.SharedFolderLink
 )
 
 const (
@@ -40,8 +36,8 @@ const (
 	SharePermEditor = network.SharePermEditor
 )
 
-// PublicShareHandler exposes the folder-share owner API, the public visitor portal and the Tailscale Funnel
-// API. It authenticates and authorizes callers; network.ShareGateway owns state and side effects.
+// PublicShareHandler exposes the folder-share owner API and the public visitor portal. It authenticates and
+// authorizes callers; network.ShareGateway owns state and side effects.
 type PublicShareHandler struct {
 	nodeSvc     *node.NodeService
 	fileHandler *NodeFileHandler
@@ -56,8 +52,6 @@ func (h *PublicShareHandler) SetRBACService(rbac *identity.RBACService) {
 func NewPublicShareHandler(
 	nodeSvc *node.NodeService,
 	fileHandler *NodeFileHandler,
-	jobService *jobs.JobService,
-	disp dispatcher.ParamDispatcher,
 	store network.GatewayStateStore,
 ) *PublicShareHandler {
 	sharesDir := filepath.Join(platform.StorageDir(), "shares")
@@ -66,37 +60,10 @@ func NewPublicShareHandler(
 	gw := network.NewShareGateway(network.ShareGatewayConfig{
 		Store:           store,
 		LegacyStatePath: filepath.Join(sharesDir, "state.json"),
-		CommandsDir:     filepath.Join(platform.StorageDir(), "commands"),
-		RunOnMaster:     masterScriptRunner(nodeSvc, jobService, disp),
-		DetectDNSName:   network.DetectTailscaleDNSName,
 		SigningSecret:   os.Getenv("JWT_SECRET"),
 	})
-	gw.StartFunnelProxies()
-	go func() {
-		time.Sleep(3 * time.Second)
-		gw.EnsureDNSName()
-	}()
 
 	return &PublicShareHandler{nodeSvc: nodeSvc, fileHandler: fileHandler, gw: gw}
-}
-
-// masterScriptRunner dispatches a script.exec job for scriptPath to the master (local) node's agent.
-func masterScriptRunner(nodeSvc *node.NodeService, jobService *jobs.JobService, disp dispatcher.ParamDispatcher) func(string) error {
-	return func(scriptPath string) error {
-		if nodeSvc == nil || jobService == nil || disp == nil {
-			return errors.New("job dispatch is not configured")
-		}
-		masterNode, err := nodeSvc.FindLocalNode()
-		if err != nil || masterNode == nil {
-			return fmt.Errorf("master node not found: %v", err)
-		}
-		params, _ := json.Marshal(map[string]string{"script_path": scriptPath})
-		j, err := jobService.DispatchWithParams(masterNode.ID, "script.exec", jobs.CommandTypeDefault, string(params))
-		if err != nil {
-			return err
-		}
-		return disp.DispatchJobWithParams(masterNode.ID, j.ID, "script.exec", jobs.CommandTypeDefault, string(params))
-	}
 }
 
 // OwnerShareRoutes mounts at /v1/file-shares (requires user authentication).
@@ -121,17 +88,6 @@ func (h *PublicShareHandler) PublicPortalRoutes() chi.Router {
 	r.Post("/{shareId}/mkdir", h.PublicMakeDirectory)
 	r.Post("/{shareId}/upload", h.PublicUploadFile)
 	r.Delete("/{shareId}/files", h.PublicDeleteFile)
-	return r
-}
-
-// FunnelRoutes mounts at /v1/tailscale-funnel (requires user authentication).
-func (h *PublicShareHandler) FunnelRoutes() chi.Router {
-	r := chi.NewRouter()
-	r.Use(middleware.Auth)
-	r.Get("/status", h.GetFunnelStatus)
-	r.Post("/config", h.UpdateFunnelConfig)
-	r.Post("/routes", h.UpsertFunnelRoute)
-	r.Delete("/routes/{routeId}", h.DeleteFunnelRoute)
 	return r
 }
 
@@ -242,12 +198,11 @@ func (h *PublicShareHandler) ListOwnerShares(w http.ResponseWriter, r *http.Requ
 }
 
 type createShareRequest struct {
-	NodeID        string          `json:"node_id"`
-	FolderPath    string          `json:"folder_path"`
-	Title         string          `json:"title"`
-	Permission    SharePermission `json:"permission"`
-	Password      string          `json:"password"`
-	FunnelEnabled bool            `json:"funnel_enabled"`
+	NodeID     string          `json:"node_id"`
+	FolderPath string          `json:"folder_path"`
+	Title      string          `json:"title"`
+	Permission SharePermission `json:"permission"`
+	Password   string          `json:"password"`
 }
 
 // POST /v1/file-shares
@@ -280,7 +235,7 @@ func (h *PublicShareHandler) CreateShare(w http.ResponseWriter, r *http.Request)
 	share, password, err := h.gw.CreateShare(network.NewShareInput{
 		OwnerID: claims.UserID, NodeID: targetNode.ID, NodeName: targetNode.Hostname,
 		FolderPath: req.FolderPath, Title: req.Title, Permission: req.Permission,
-		Password: req.Password, FunnelEnabled: req.FunnelEnabled,
+		Password: req.Password,
 	})
 	if err != nil {
 		h.writeGatewayError(w, err, "could not save share")
@@ -305,8 +260,7 @@ func (h *PublicShareHandler) UpdateShare(w http.ResponseWriter, r *http.Request)
 		Permission *SharePermission `json:"permission"`
 		Password   *string          `json:"password"`
 		// RegeneratePassword issues a new random password (returned once in the response).
-		RegeneratePassword bool  `json:"regenerate_password"`
-		FunnelEnabled      *bool `json:"funnel_enabled"`
+		RegeneratePassword bool `json:"regenerate_password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeShareJSONError(w, "invalid request body", http.StatusBadRequest)
@@ -320,7 +274,7 @@ func (h *PublicShareHandler) UpdateShare(w http.ResponseWriter, r *http.Request)
 	}
 	updated, password, err := h.gw.UpdateShare(share.ID, network.ShareUpdate{
 		Title: req.Title, Permission: req.Permission, Password: req.Password,
-		RegeneratePassword: req.RegeneratePassword, FunnelEnabled: req.FunnelEnabled,
+		RegeneratePassword: req.RegeneratePassword,
 	})
 	if err != nil {
 		h.writeGatewayError(w, err, "could not save share")
@@ -354,10 +308,6 @@ func (h *PublicShareHandler) writeGatewayError(w http.ResponseWriter, err error,
 	switch {
 	case errors.Is(err, network.ErrShareNotFound):
 		writeShareJSONError(w, "share not found", http.StatusNotFound)
-	case errors.Is(err, network.ErrFunnelRouteNotFound):
-		writeShareJSONError(w, "route not found", http.StatusNotFound)
-	case errors.Is(err, network.ErrFunnelPathTaken):
-		writeShareJSONError(w, "forbidden: "+err.Error(), http.StatusForbidden)
 	case errors.Is(err, network.ErrInvalidSharePasswd):
 		writeShareJSONError(w, strings.TrimPrefix(err.Error(), network.ErrInvalidSharePasswd.Error()+": "), http.StatusBadRequest)
 	case errors.Is(err, network.ErrGatewayPersist):
@@ -627,180 +577,3 @@ type readCloserBuffer struct {
 }
 
 func (r *readCloserBuffer) Close() error { return nil }
-
-// ─── 3. Tailscale Funnel API ─────────────────────────────────────────────────
-
-// canManageFunnelRoute reports whether userID may modify a funnel route: global admins, or users with
-// network:manage on the route's target node.
-func (h *PublicShareHandler) canManageFunnelRoute(ctx context.Context, userID string, rt *TailscaleFunnelRoute) bool {
-	if checkAdminAccess(ctx, h.rbacSvc, userID) {
-		return true
-	}
-	if h.rbacSvc == nil || rt == nil || rt.TargetNodeID == "" {
-		return false
-	}
-	ok, err := h.rbacSvc.HasNodePermission(ctx, userID, rt.TargetNodeID, identity.PermNetworkManage)
-	return err == nil && ok
-}
-
-// GET /v1/tailscale-funnel/status
-func (h *PublicShareHandler) GetFunnelStatus(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetClaims(r.Context())
-	if claims == nil {
-		writeShareJSONError(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	dnsName, allRoutes := h.gw.FunnelStatus()
-
-	// Only expose routes targeting nodes the caller can see (admins see everything).
-	isAdmin := checkAdminAccess(r.Context(), h.rbacSvc, claims.UserID)
-	routes := make([]*TailscaleFunnelRoute, 0, len(allRoutes))
-	for _, rt := range allRoutes {
-		if isAdmin {
-			routes = append(routes, rt)
-			continue
-		}
-		if h.rbacSvc != nil {
-			if ok, err := h.rbacSvc.HasNodePermission(r.Context(), claims.UserID, rt.TargetNodeID, identity.PermNetworkRead); err == nil && ok {
-				routes = append(routes, rt)
-			}
-		}
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"funnel_dns_name": dnsName,
-		"allowed_ports":   []int{443, 8443, 10000},
-		"routes":          routes,
-	})
-}
-
-// POST /v1/tailscale-funnel/config
-func (h *PublicShareHandler) UpdateFunnelConfig(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetClaims(r.Context())
-	if claims == nil {
-		writeShareJSONError(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	// The funnel DNS name is a platform-wide setting of the master host.
-	if !checkAdminAccess(r.Context(), h.rbacSvc, claims.UserID) {
-		writeShareJSONError(w, "forbidden: admin only", http.StatusForbidden)
-		return
-	}
-	var req struct {
-		FunnelDNSName string `json:"funnel_dns_name"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeShareJSONError(w, "invalid request", http.StatusBadRequest)
-		return
-	}
-	clean, err := h.gw.SetFunnelDNSName(req.FunnelDNSName)
-	if err != nil {
-		h.writeGatewayError(w, err, "could not save funnel configuration")
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"funnel_dns_name": clean})
-}
-
-// POST /v1/tailscale-funnel/routes
-func (h *PublicShareHandler) UpsertFunnelRoute(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetClaims(r.Context())
-	if claims == nil {
-		writeShareJSONError(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	var req struct {
-		FunnelPort     int    `json:"funnel_port"`
-		PathPrefix     string `json:"path_prefix"`
-		TargetNodeID   string `json:"target_node_id"`
-		ContainerPort  int    `json:"container_port"`
-		ContainerID    string `json:"container_id"`
-		ContainerName  string `json:"container_name"`
-		ContainerImage string `json:"container_image"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeShareJSONError(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-	if _, ok := network.FunnelPortBindings[req.FunnelPort]; !ok {
-		req.FunnelPort = 443
-	}
-	if req.ContainerPort <= 0 || req.ContainerPort > 65535 {
-		writeShareJSONError(w, "invalid container_port", http.StatusBadRequest)
-		return
-	}
-
-	targetNode, err := h.nodeSvc.GetByID(req.TargetNodeID)
-	if err != nil || targetNode == nil {
-		writeShareJSONError(w, "target node not found", http.StatusNotFound)
-		return
-	}
-	if !checkNodeAccess(r.Context(), h.rbacSvc, targetNode, claims.UserID, identity.PermNetworkManage) {
-		writeShareJSONError(w, "forbidden", http.StatusForbidden)
-		return
-	}
-
-	targetIP := ""
-	if targetNode.IPVPN != nil && strings.TrimSpace(*targetNode.IPVPN) != "" {
-		targetIP = hostIPOnly(*targetNode.IPVPN)
-	} else if targetNode.IsLocal {
-		targetIP = "127.0.0.1"
-	} else if strings.TrimSpace(targetNode.IPLocal) != "" {
-		targetIP = hostIPOnly(targetNode.IPLocal)
-	}
-	if targetIP == "" {
-		writeShareJSONError(w, "target node has no valid IP address", http.StatusBadRequest)
-		return
-	}
-	prefix, err := normalizeFunnelPathPrefix(req.PathPrefix)
-	if err != nil {
-		writeShareJSONError(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	// Replacing a route that already serves this public path requires managing that route's node too.
-	replaceID := ""
-	if existing, ok := h.gw.FunnelRouteAt(req.FunnelPort, prefix); ok {
-		if !h.canManageFunnelRoute(r.Context(), claims.UserID, existing) {
-			writeShareJSONError(w, "forbidden: this public path is already routed to a node you cannot manage", http.StatusForbidden)
-			return
-		}
-		replaceID = existing.ID
-	}
-
-	route, err := h.gw.UpsertFunnelRoute(network.FunnelRouteInput{
-		FunnelPort: req.FunnelPort, PathPrefix: prefix, TargetNodeID: targetNode.ID,
-		TargetNodeName: targetNode.Hostname, TargetIP: targetIP, ContainerPort: req.ContainerPort,
-		ContainerID: req.ContainerID, ContainerName: req.ContainerName, ContainerImage: req.ContainerImage,
-	}, replaceID)
-	if err != nil {
-		h.writeGatewayError(w, err, "could not save funnel route")
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(route)
-}
-
-// DELETE /v1/tailscale-funnel/routes/{routeId}
-func (h *PublicShareHandler) DeleteFunnelRoute(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetClaims(r.Context())
-	if claims == nil {
-		writeShareJSONError(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	rt, ok := h.gw.FunnelRoute(chi.URLParam(r, "routeId"))
-	if !ok {
-		writeShareJSONError(w, "route not found", http.StatusNotFound)
-		return
-	}
-	if !h.canManageFunnelRoute(r.Context(), claims.UserID, rt) {
-		writeShareJSONError(w, "forbidden", http.StatusForbidden)
-		return
-	}
-	if err := h.gw.DeleteFunnelRoute(rt.ID); err != nil {
-		h.writeGatewayError(w, err, "could not delete funnel route")
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}

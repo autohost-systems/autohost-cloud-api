@@ -256,7 +256,6 @@ func NewRouter(p RouterParams) *chi.Mux {
 		r.Mount("/nodes/{nodeId}/files", p.NodeFileHandler.NodeScopedRoutes())
 		r.Mount("/file-shares", p.PublicShareHandler.OwnerShareRoutes())
 		r.Mount("/public-shares", p.PublicShareHandler.PublicPortalRoutes())
-		r.Mount("/tailscale-funnel", p.PublicShareHandler.FunnelRoutes())
 		r.Mount("/node-alerts", p.NodeAlertHandler.Routes())
 		r.Mount("/scheduled-tasks", p.ScheduledTaskHandler.Routes())
 		r.Mount("/alert-events", p.AlertEventHandler.Routes())

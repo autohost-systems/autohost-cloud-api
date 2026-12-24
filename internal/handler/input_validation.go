@@ -10,8 +10,6 @@ import (
 	"path"
 	"regexp"
 	"strings"
-
-	"github.com/arturo/autohost-cloud-api/internal/core/network"
 )
 
 var (
@@ -51,13 +49,6 @@ func validateBackupVolume(v string) error {
 	}
 	return fmt.Errorf("invalid volume %q", v)
 }
-
-// normalizeFunnelPathPrefix and shellQuote live in core/network (the Funnel gateway builds the root
-// shell script); these aliases keep the handler-level validation and its tests in one place.
-var (
-	normalizeFunnelPathPrefix = network.NormalizeFunnelPathPrefix
-	shellQuote                = network.ShellQuote
-)
 
 // normalizeVPNAddress accepts an IP address or CIDR prefix (as reported by Tailscale/Headscale)
 // and returns it in canonical form. Empty input is allowed and means "no VPN address".
