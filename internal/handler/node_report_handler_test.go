@@ -29,7 +29,7 @@ func (m *reportSettingsMem) Upsert(_ string, _ bool, hour int, _ []string) error
 // report cannot be "queued" when there is no queue.
 func TestNodeReportSettingsAndTrigger(t *testing.T) {
 	settings := &reportSettingsMem{}
-	h := handler.NewNodeReportHandler(nil, nil, nil, nil, nil, identity.NewReportSettingsService(settings), nil, nil)
+	h := handler.NewNodeReportHandler(nil, nil, nil, nil, identity.NewReportSettingsService(settings), nil, nil)
 	r := chi.NewRouter()
 	r.Mount("/v1/reports", h.Routes())
 	do := func(method, path, body string) int {

@@ -5,20 +5,17 @@ package identity
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
+	"errors"
 	"log"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	"github.com/arturo/autohost-cloud-api/internal/platform/mailer"
 )
 
-const (
-	PatternUserRegistered = "notifications:user_registered"
-	PatternSystemAlert    = "notifications:system_alert"
-)
+// ErrEmailUnavailable: the server has no SMTP configured.
+var ErrEmailUnavailable = errors.New("email is not configured on this server (SMTP_HOST)")
 
 type Severity string
 
@@ -29,7 +26,7 @@ const (
 	SeveritySuccess  Severity = "SUCCESS"
 )
 
-// SystemAlert represents the payload sent to NestJS notifications:system_alert.
+// SystemAlert is an alert email: a title, a Markdown body (MarkdownLogs) and key/value details.
 type SystemAlert struct {
 	Recipient    string            `json:"recipient"`
 	Severity     string            `json:"severity"`
@@ -38,18 +35,6 @@ type SystemAlert struct {
 	Timestamp    string            `json:"timestamp"`
 	MarkdownLogs string            `json:"markdownLogs"`
 	Metadata     map[string]string `json:"metadata"`
-}
-
-// UserRegisteredData represents the data in notifications:user_registered.
-type UserRegisteredData struct {
-	Recipient string `json:"recipient"`
-	UserName  string `json:"userName"`
-	LoginURL  string `json:"loginUrl,omitempty"`
-}
-
-type redisMessage struct {
-	Pattern string `json:"pattern"`
-	Data    any    `json:"data"`
 }
 
 // NotificationAlertItem represents an alert event enriched with node details for the notification bell.
@@ -92,94 +77,68 @@ type NotificationMarkerRepository interface {
 	Acknowledge(ctx context.Context, userID, scope string) error
 }
 
-// NotificationService handles publishing notification events to Redis.
+// NotificationService emails alerts, auto-heal events and the welcome message through the server's SMTP
+// sender. Without SMTP (sender nil) every send is a no-op.
 type NotificationService struct {
-	redis *redis.Client
+	sender EmailSender
+	// send runs a delivery; asynchronous outside tests, so callers never wait on the SMTP server.
+	send func(func())
 }
 
-func NewNotificationService(redis *redis.Client) *NotificationService {
-	return &NotificationService{redis: redis}
+func NewNotificationService(sender EmailSender) *NotificationService {
+	return &NotificationService{sender: sender, send: func(f func()) { go f() }}
 }
 
-// SendSystemAlert publishes a system alert to the Redis notifications:system_alert topic.
-func (s *NotificationService) SendSystemAlert(ctx context.Context, alert SystemAlert) error {
-	if s == nil || s.redis == nil {
+// Enabled reports whether the server can send email.
+func (s *NotificationService) Enabled() bool {
+	return s != nil && s.sender != nil
+}
+
+// SendSystemAlert emails an alert to its recipient in the background. Delivery errors are logged.
+func (s *NotificationService) SendSystemAlert(_ context.Context, alert SystemAlert) error {
+	if !s.Enabled() || strings.TrimSpace(alert.Recipient) == "" {
 		return nil
 	}
-
 	if alert.Timestamp == "" {
-		alert.Timestamp = time.Now().Format("2006-01-02 15:04:05")
+		alert.Timestamp = time.Now().UTC().Format("2006-01-02 15:04:05 UTC")
 	}
-
-	msg := redisMessage{
-		Pattern: PatternSystemAlert,
-		Data:    alert,
-	}
-
-	payload, err := json.Marshal(msg)
-	if err != nil {
-		return fmt.Errorf("marshal system alert: %w", err)
-	}
-
-	go func() {
-		pubCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	msg := systemAlertEmail(alert)
+	s.send(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-
-		if err := s.redis.Publish(pubCtx, PatternSystemAlert, payload).Err(); err != nil {
-			log.Printf("[ERROR] notification: publish %s to redis: %v", PatternSystemAlert, err)
-		} else {
-			log.Printf("[INFO] notification: published %s for service=%s recipient=%s severity=%s",
-				PatternSystemAlert, alert.Service, alert.Recipient, alert.Severity)
+		if err := s.sender.Send(ctx, msg); err != nil {
+			log.Printf("[ERROR] notification: email %q (%s): %v", alert.Title, alert.Service, err)
 		}
-	}()
-
+	})
 	return nil
 }
 
-// PublishUserRegistered publishes a welcome notification when a new user registers.
-func (s *NotificationService) PublishUserRegistered(recipient, userName, loginURL string) {
-	if s == nil || s.redis == nil {
+// SendWelcome emails a new account the link to sign in, in the background.
+func (s *NotificationService) SendWelcome(recipient, userName string) {
+	if !s.Enabled() || strings.TrimSpace(recipient) == "" {
 		return
 	}
-
-	if loginURL == "" {
-		frontendURL := os.Getenv("FRONTEND_URL")
-		if frontendURL == "" {
-			frontendURL = "http://localhost:3000"
-		}
-		loginURL = strings.TrimRight(frontendURL, "/") + "/login"
+	frontendURL := strings.TrimRight(strings.TrimSpace(os.Getenv("FRONTEND_URL")), "/")
+	if frontendURL == "" {
+		return // no address to put in the email
 	}
-
 	if strings.TrimSpace(userName) == "" {
-		parts := strings.Split(recipient, "@")
-		if len(parts) > 0 {
-			userName = parts[0]
-		}
+		userName, _, _ = strings.Cut(recipient, "@")
 	}
-
-	msg := redisMessage{
-		Pattern: PatternUserRegistered,
-		Data: UserRegisteredData{
-			Recipient: recipient,
-			UserName:  userName,
-			LoginURL:  loginURL,
-		},
-	}
-
-	payload, err := json.Marshal(msg)
-	if err != nil {
-		log.Printf("[ERROR] notification: failed to marshal user_registered event: %v", err)
-		return
-	}
-
-	go func() {
-		pubCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	msg := welcomeEmail(recipient, userName, frontendURL+"/login")
+	s.send(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-
-		if err := s.redis.Publish(pubCtx, PatternUserRegistered, payload).Err(); err != nil {
-			log.Printf("[ERROR] notification: failed to publish %s: %v", PatternUserRegistered, err)
-		} else {
-			log.Printf("[INFO] notification: published %s for %s", PatternUserRegistered, recipient)
+		if err := s.sender.Send(ctx, msg); err != nil {
+			log.Printf("[ERROR] notification: welcome email: %v", err)
 		}
-	}()
+	})
+}
+
+// Send delivers a message now (the daily report waits to know whether it went out).
+func (s *NotificationService) Send(ctx context.Context, msg mailer.Message) error {
+	if !s.Enabled() {
+		return ErrEmailUnavailable
+	}
+	return s.sender.Send(ctx, msg)
 }

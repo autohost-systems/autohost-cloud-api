@@ -282,7 +282,7 @@ tags:
       of their creator, and are disabled automatically if the creator loses the permission to run them.
       The scheduler checks for due tasks once a minute.
   - name: Reports
-    description: Daily node status report, queued for delivery to the user.
+    description: Daily node status report, emailed to the user.
   - name: Node commands
     description: |
       Commands a node exposes to the dashboard: built-in ones and custom `.sh` scripts the agent discovers.
@@ -9249,39 +9249,44 @@ paths:
       operationId: triggerNodeStatusReport
       summary: Send the node status report now
       description: |
-        Builds the last 24 hours' report for the caller's nodes and queues it for delivery. The response
-        summarizes what was queued. Reports go through a Redis queue: without Redis the API answers 503.
+        Builds the last 24 hours' report for the caller's nodes and emails it to the caller's address over
+        the server's SMTP. Nodes excluded in the report settings are left out. Without SMTP the API
+        answers 503.
       responses:
         "200":
-          description: Report queued.
+          description: Report sent.
           content:
             application/json:
               schema:
                 type: object
-                required: [status, nodes_total, nodes_active, nodes_alerts, fecha_reporte]
+                required: [status, nodes_total, nodes_active, nodes_alerts, report_date]
                 properties:
                   status:
                     type: string
-                    const: queued
+                    const: sent
                   nodes_total:
                     type: integer
                   nodes_active:
                     type: integer
                   nodes_alerts:
                     type: integer
-                  fecha_reporte:
+                    description: Nodes with alerts in the last 24 hours.
+                  report_date:
                     type: string
-                    description: Report date.
+                    format: date
+                    description: Report date (UTC).
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
-          description: The API has no Redis queue to deliver reports.
+          description: Email is not configured on this server (SMTP_HOST).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+              example:
+                error: email is not configured on this server
 
 components:
   securitySchemes:

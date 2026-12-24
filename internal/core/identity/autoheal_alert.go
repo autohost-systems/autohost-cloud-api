@@ -102,7 +102,7 @@ func formatTimestamp(ts *int64, fallback time.Time) string {
 // SendAutoHealTransitionAlert emails the monitor's owner about an auto-heal event (see
 // AutoHealAlertContext.Event).
 func (s *NotificationService) SendAutoHealTransitionAlert(ctx context.Context, ac AutoHealAlertContext) {
-	if s == nil || s.redis == nil || ac.Recipient == "" {
+	if !s.Enabled() || ac.Recipient == "" {
 		return
 	}
 	if alert, ok := autoHealAlert(ac, time.Now()); ok {

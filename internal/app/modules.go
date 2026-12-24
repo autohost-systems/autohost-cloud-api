@@ -78,18 +78,18 @@ var RepositoryModule = fx.Provide(
 )
 
 var ServiceModule = fx.Provide(
-	// Email verification of new accounts (REQUIRE_EMAIL_VERIFICATION) and password reset, with links sent
-	// over SMTP; password reset is on whenever SMTP is configured.
-	func(repo identity.AuthRepository, verify identity.EmailVerificationRepository, reset identity.PasswordResetRepository) (*identity.AuthService, error) {
-		svc := identity.NewAuthService(repo)
+	// The SMTP sender (SMTP_HOST...), or nil when email is not configured.
+	func() (identity.EmailSender, error) {
 		smtp, err := mailer.FromEnv()
-		if err != nil {
+		if err != nil || smtp == nil {
 			return nil, err
 		}
-		var sender identity.EmailSender
-		if smtp != nil {
-			sender = smtp
-		}
+		return smtp, nil
+	},
+	// Email verification of new accounts (REQUIRE_EMAIL_VERIFICATION) and password reset, with links sent
+	// over SMTP; password reset is on whenever SMTP is configured.
+	func(repo identity.AuthRepository, verify identity.EmailVerificationRepository, reset identity.PasswordResetRepository, sender identity.EmailSender) (*identity.AuthService, error) {
+		svc := identity.NewAuthService(repo)
 		if err := svc.ConfigureEmailVerification(verify, sender, identity.EmailVerificationRequiredFromEnv()); err != nil {
 			return nil, err
 		}

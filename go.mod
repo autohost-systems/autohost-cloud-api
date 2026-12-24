@@ -18,6 +18,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/redis/go-redis/v9 v9.20.0
 	github.com/robfig/cron/v3 v3.0.1
+	github.com/yuin/goldmark v1.8.8
 	go.uber.org/fx v1.24.0
 	golang.org/x/crypto v0.49.0
 	google.golang.org/genai v1.68.0

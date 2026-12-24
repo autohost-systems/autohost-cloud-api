@@ -101,15 +101,14 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.notificationSvc != nil {
-		h.notificationSvc.PublishUserRegistered(in.Email, in.Name, "")
-	}
-
 	if pending {
 		// No session yet: the emailed link signs the account in.
 		response.RespondJSON(w, http.StatusAccepted, map[string]bool{"verification_required": true})
 		return
 	}
+	// With verification on, the verification email is the only one: the welcome goes to accounts that are
+	// signed in right away.
+	h.notificationSvc.SendWelcome(in.Email, in.Name)
 	response.RespondJSON(w, http.StatusCreated, pair)
 }
 

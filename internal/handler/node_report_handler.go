@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"log"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/arturo/autohost-cloud-api/internal/core/apps"
@@ -17,14 +20,13 @@ import (
 	"github.com/arturo/autohost-cloud-api/internal/core/node"
 	"github.com/arturo/autohost-cloud-api/internal/handler/middleware"
 	"github.com/arturo/autohost-cloud-api/internal/handler/response"
+	"github.com/arturo/autohost-cloud-api/internal/platform/mailer"
 	"github.com/go-chi/chi/v5"
-	"github.com/redis/go-redis/v9"
 )
 
 const (
-	nodeStatusReportKey = "reports:enqueue"
-	activeThreshold     = 5 * time.Minute
-	reportWindow        = 24 * time.Hour
+	activeThreshold = 5 * time.Minute
+	reportWindow    = 24 * time.Hour
 )
 
 type NodeReportHandler struct {
@@ -32,10 +34,9 @@ type NodeReportHandler struct {
 	authService           *identity.AuthService
 	metricService         *node.NodeMetricService
 	alertEventService     *node.AlertEventService
-	nodeAlertService      *node.NodeAlertService
 	reportSettingsService *identity.ReportSettingsService
 	projectService        *apps.ProjectService
-	redis                 *redis.Client
+	notifications         *identity.NotificationService
 }
 
 func NewNodeReportHandler(
@@ -43,20 +44,18 @@ func NewNodeReportHandler(
 	authService *identity.AuthService,
 	metricService *node.NodeMetricService,
 	alertEventService *node.AlertEventService,
-	nodeAlertService *node.NodeAlertService,
 	reportSettingsService *identity.ReportSettingsService,
 	projectService *apps.ProjectService,
-	redis *redis.Client,
+	notifications *identity.NotificationService,
 ) *NodeReportHandler {
 	return &NodeReportHandler{
 		nodeService:           nodeService,
 		authService:           authService,
 		metricService:         metricService,
 		alertEventService:     alertEventService,
-		nodeAlertService:      nodeAlertService,
 		reportSettingsService: reportSettingsService,
 		projectService:        projectService,
-		redis:                 redis,
+		notifications:         notifications,
 	}
 }
 
@@ -124,38 +123,26 @@ func (h *NodeReportHandler) UpdateReportSettings(w http.ResponseWriter, r *http.
 	})
 }
 
-type nodeReportUmbrales struct {
-	CPU     *float32 `json:"cpu,omitempty"`
-	RAM     *float32 `json:"ram,omitempty"`
-	Disk    *float32 `json:"disk,omitempty"`
-	Offline bool     `json:"offline"`
+// nodeReportRow is one node in the daily status report.
+type nodeReportRow struct {
+	Node       string
+	Group      string
+	Active     bool
+	CPUAvg     float64
+	CPUPeak    float64
+	RAMAvg     float64
+	DiskFree   float64
+	Alerts24h  int
+	AlertTypes []string
 }
 
-type nodeReportMetric struct {
-	Nodo                     string              `json:"nodo"`
-	CPUPromedio              float64             `json:"cpu_promedio"`
-	CPUPico                  float64             `json:"cpu_pico"`
-	RAMPromedio              float64             `json:"ram_promedio"`
-	AlmacenamientoDisponible float64             `json:"almacenamiento_disponible"`
-	Alertas24h               int                 `json:"alertas_24h"`
-	TiposAlerta              []string            `json:"tipos_alerta"`
-	Umbrales                 *nodeReportUmbrales `json:"umbrales,omitempty"`
-	Grupo                    string              `json:"grupo,omitempty"`
-	IsActive                 bool                `json:"is_active"`
-	Uptime                   float64             `json:"uptime"`
-}
-
-type nodeReportInfra struct {
-	NodosActivos      int     `json:"nodos_activos"`
-	NodosAlertas      int     `json:"nodos_alertas"`
-	UptimePromedioRed float64 `json:"uptime_promedio_red"`
-}
-
+// nodeStatusReport is the daily status report of one user's nodes.
 type nodeStatusReport struct {
-	FechaReporte    string             `json:"fecha_reporte"`
-	AdminEmail      string             `json:"admin_email"`
-	Infraestructura nodeReportInfra    `json:"infraestructura"`
-	MetricasResumen []nodeReportMetric `json:"metricas_resumen"`
+	Date        string
+	Recipient   string
+	NodesActive int
+	NodesAlerts int
+	Nodes       []nodeReportRow
 }
 
 func (h *NodeReportHandler) TriggerNodeStatusReport(w http.ResponseWriter, r *http.Request) {
@@ -164,28 +151,25 @@ func (h *NodeReportHandler) TriggerNodeStatusReport(w http.ResponseWriter, r *ht
 		return
 	}
 
-	result, err := h.BuildAndPushForUser(context.Background(), userID)
-	if errors.Is(err, errReportQueueUnavailable) {
-		response.RespondError(w, http.StatusServiceUnavailable, "report delivery is not available: the API has no Redis queue configured")
+	result, err := h.BuildAndSendForUser(r.Context(), userID)
+	if errors.Is(err, identity.ErrEmailUnavailable) {
+		response.RespondError(w, http.StatusServiceUnavailable, "email is not configured on this server")
 		return
 	}
 	if err != nil {
 		log.Printf("[ERROR] node report trigger: %v", err)
-		response.RespondError(w, http.StatusInternalServerError, err.Error())
+		response.RespondError(w, http.StatusInternalServerError, "could not send the report")
 		return
 	}
 
 	response.RespondJSON(w, http.StatusOK, result)
 }
 
-// errReportQueueUnavailable: reports are delivered from a Redis queue and the API has no Redis.
-var errReportQueueUnavailable = errors.New("report queue unavailable (no redis)")
-
-// BuildAndPushForUser builds the node status report for the given user and pushes it to Redis.
-// Returns a summary map suitable for API responses.
-func (h *NodeReportHandler) BuildAndPushForUser(ctx context.Context, userID string) (map[string]any, error) {
-	if h.redis == nil {
-		return nil, errReportQueueUnavailable
+// BuildAndSendForUser builds the node status report of the given user and emails it to them. Returns a
+// summary for the API response; identity.ErrEmailUnavailable when the server has no SMTP.
+func (h *NodeReportHandler) BuildAndSendForUser(ctx context.Context, userID string) (map[string]any, error) {
+	if !h.notifications.Enabled() {
+		return nil, identity.ErrEmailUnavailable
 	}
 	now := time.Now()
 	since := now.Add(-reportWindow)
@@ -229,11 +213,6 @@ func (h *NodeReportHandler) BuildAndPushForUser(ctx context.Context, userID stri
 		log.Printf("[WARN] node report: alert summaries: %v", err)
 	}
 
-	alertConfigs, err := h.nodeAlertService.FindAllByOwnerID(userID)
-	if err != nil {
-		log.Printf("[WARN] node report: alert configs: %v", err)
-	}
-
 	statsByID := make(map[string]*node.NodePeriodStats, len(periodStats))
 	for _, s := range periodStats {
 		statsByID[s.NodeID] = s
@@ -244,14 +223,9 @@ func (h *NodeReportHandler) BuildAndPushForUser(ctx context.Context, userID stri
 		alertSummaryByID[a.NodeID] = a
 	}
 
-	alertConfigByID := make(map[string]*node.NodeAlert, len(alertConfigs))
-	for _, c := range alertConfigs {
-		alertConfigByID[c.NodeID] = c
-	}
-
 	var activeCount int
 	var nodesWithAlerts int
-	var metricas []nodeReportMetric
+	var rows []nodeReportRow
 
 	for _, n := range nodes {
 		// Skip nodes excluded from report
@@ -274,89 +248,113 @@ func (h *NodeReportHandler) BuildAndPushForUser(ctx context.Context, userID stri
 		}
 
 		alertCount24h := 0
-		var tiposAlerta []string
+		var alertTypes []string
 		if summary := alertSummaryByID[n.ID]; summary != nil {
 			alertCount24h = summary.Count
 			for _, t := range summary.Types {
-				tiposAlerta = append(tiposAlerta, string(t))
+				alertTypes = append(alertTypes, string(t))
 			}
-		}
-		if tiposAlerta == nil {
-			tiposAlerta = []string{}
 		}
 		if alertCount24h > 0 {
 			nodesWithAlerts++
 		}
 
-		var umbrales *nodeReportUmbrales
-		if cfg := alertConfigByID[n.ID]; cfg != nil {
-			umbrales = &nodeReportUmbrales{
-				CPU:     cfg.CPUThreshold,
-				RAM:     cfg.RAMThreshold,
-				Disk:    cfg.DiskThreshold,
-				Offline: cfg.AlertOnOffline,
-			}
-		}
-
-		grupoName := "Sin grupo"
+		group := "No group"
 		if n.ProjectID != nil {
 			if name, exists := projectNameByID[*n.ProjectID]; exists && name != "" {
-				grupoName = name
+				group = name
 			}
 		}
 
-		nodeUptime := 0.0
-		if isActive {
-			nodeUptime = 100.0
-		}
-
-		metricas = append(metricas, nodeReportMetric{
-			Nodo:                     n.Hostname,
-			CPUPromedio:              cpuAvg,
-			CPUPico:                  cpuMax,
-			RAMPromedio:              ramAvg,
-			AlmacenamientoDisponible: diskFree,
-			Alertas24h:               alertCount24h,
-			TiposAlerta:              tiposAlerta,
-			Umbrales:                 umbrales,
-			Grupo:                    grupoName,
-			IsActive:                 isActive,
-			Uptime:                   nodeUptime,
+		rows = append(rows, nodeReportRow{
+			Node:       n.Hostname,
+			Group:      group,
+			Active:     isActive,
+			CPUAvg:     cpuAvg,
+			CPUPeak:    cpuMax,
+			RAMAvg:     ramAvg,
+			DiskFree:   diskFree,
+			Alerts24h:  alertCount24h,
+			AlertTypes: alertTypes,
 		})
 	}
 
-	uptimePct := 0.0
-	if len(metricas) > 0 {
-		uptimePct = float64(activeCount) / float64(len(metricas)) * 100
+	report := nodeStatusReport{
+		Date:        now.UTC().Format("2006-01-02"),
+		Recipient:   user.Email,
+		NodesActive: activeCount,
+		NodesAlerts: nodesWithAlerts,
+		Nodes:       rows,
 	}
-
-	payload := nodeStatusReport{
-		FechaReporte: now.Format("2006-01-02"),
-		AdminEmail:   user.Email,
-		Infraestructura: nodeReportInfra{
-			NodosActivos:      activeCount,
-			NodosAlertas:      nodesWithAlerts,
-			UptimePromedioRed: uptimePct,
-		},
-		MetricasResumen: metricas,
+	if err := h.notifications.Send(ctx, nodeStatusReportEmail(report)); err != nil {
+		return nil, fmt.Errorf("send report: %w", err)
 	}
-
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("could not build report")
-	}
-
-	if err := h.redis.LPush(ctx, nodeStatusReportKey, data).Err(); err != nil {
-		return nil, fmt.Errorf("could not queue report")
-	}
-	log.Printf("[INFO] node status report queued for user %s: active=%d alerts=%d nodes=%d",
-		userID, activeCount, nodesWithAlerts, len(metricas))
+	log.Printf("[INFO] node status report sent for user %s: active=%d alerts=%d nodes=%d",
+		userID, activeCount, nodesWithAlerts, len(rows))
 
 	return map[string]any{
-		"status":        "queued",
-		"nodes_total":   len(metricas),
-		"nodes_active":  activeCount,
-		"nodes_alerts":  nodesWithAlerts,
-		"fecha_reporte": payload.FechaReporte,
+		"status":       "sent",
+		"nodes_total":  len(rows),
+		"nodes_active": activeCount,
+		"nodes_alerts": nodesWithAlerts,
+		"report_date":  report.Date,
 	}, nil
+}
+
+// nodeStatusReportEmail renders the report as an email, grouped by project.
+func nodeStatusReportEmail(rep nodeStatusReport) mailer.Message {
+	nodes := append([]nodeReportRow(nil), rep.Nodes...)
+	sort.SliceStable(nodes, func(i, j int) bool {
+		if nodes[i].Group != nodes[j].Group {
+			return nodes[i].Group < nodes[j].Group
+		}
+		return nodes[i].Node < nodes[j].Node
+	})
+	subject := fmt.Sprintf("AutoHost daily report %s: %d/%d nodes online", rep.Date, rep.NodesActive, len(nodes))
+	if rep.NodesAlerts > 0 {
+		subject += fmt.Sprintf(", %d with alerts", rep.NodesAlerts)
+	}
+
+	var text strings.Builder
+	fmt.Fprintf(&text, "AutoHost daily report, %s (last 24 hours)\n\n", rep.Date)
+	fmt.Fprintf(&text, "Nodes online: %d of %d. Nodes with alerts: %d.\n\n", rep.NodesActive, len(nodes), rep.NodesAlerts)
+
+	cell := `style="padding:6px 8px;border-bottom:1px solid #e4e4e7"`
+	var b strings.Builder
+	b.WriteString(`<h2 style="margin:0 0 4px;font-size:18px">Daily report</h2>`)
+	b.WriteString(`<p style="margin:0 0 16px;color:#71717a;font-size:13px">` + html.EscapeString(rep.Date) + ` · last 24 hours</p>`)
+	fmt.Fprintf(&b, `<p style="margin:0 0 16px">Nodes online: <strong>%d of %d</strong> · with alerts: <strong>%d</strong></p>`,
+		rep.NodesActive, len(nodes), rep.NodesAlerts)
+	if len(nodes) == 0 {
+		b.WriteString(`<p style="color:#71717a">No nodes in this report.</p>`)
+		text.WriteString("No nodes in this report.\n")
+	} else {
+		b.WriteString(`<table style="border-collapse:collapse;font-size:13px;width:100%"><tr style="text-align:left;color:#71717a">`)
+		for _, h := range []string{"Node", "Status", "CPU avg / peak", "RAM avg", "Disk free", "Alerts"} {
+			b.WriteString(`<th ` + cell + `>` + h + `</th>`)
+		}
+		b.WriteString(`</tr>`)
+		group := ""
+		for i, n := range nodes {
+			if i == 0 || n.Group != group {
+				group = n.Group
+				b.WriteString(`<tr><td colspan="6" style="padding:10px 8px 4px;font-weight:600">` + html.EscapeString(group) + `</td></tr>`)
+				fmt.Fprintf(&text, "%s\n", group)
+			}
+			status, color := "offline", "#dc2626"
+			if n.Active {
+				status, color = "online", "#16a34a"
+			}
+			alerts := fmt.Sprintf("%d", n.Alerts24h)
+			if len(n.AlertTypes) > 0 {
+				alerts += " (" + strings.Join(n.AlertTypes, ", ") + ")"
+			}
+			fmt.Fprintf(&b, `<tr><td %s>%s</td><td %s><span style="color:%s">%s</span></td><td %s>%.1f%% / %.1f%%</td><td %s>%.1f%%</td><td %s>%.1f%%</td><td %s>%s</td></tr>`,
+				cell, html.EscapeString(n.Node), cell, color, status, cell, n.CPUAvg, n.CPUPeak, cell, n.RAMAvg, cell, n.DiskFree, cell, html.EscapeString(alerts))
+			fmt.Fprintf(&text, "  %s: %s, CPU %.1f%% avg / %.1f%% peak, RAM %.1f%%, disk free %.1f%%, alerts %s\n",
+				n.Node, status, n.CPUAvg, n.CPUPeak, n.RAMAvg, n.DiskFree, alerts)
+		}
+		b.WriteString(`</table>`)
+	}
+	return mailer.Message{To: rep.Recipient, Subject: subject, Text: text.String(), HTML: identity.EmailLayout(b.String())}
 }

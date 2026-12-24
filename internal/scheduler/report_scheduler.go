@@ -11,9 +11,9 @@ import (
 	"github.com/arturo/autohost-cloud-api/internal/core/identity"
 )
 
-// ReportTrigger can build and push a node status report for a given user.
+// ReportTrigger builds and emails the node status report for a given user.
 type ReportTrigger interface {
-	BuildAndPushForUser(ctx context.Context, userID string) (map[string]any, error)
+	BuildAndSendForUser(ctx context.Context, userID string) (map[string]any, error)
 }
 
 // ReportScheduler checks every minute whether any users have a scheduled report
@@ -70,7 +70,7 @@ func (s *ReportScheduler) runHour(ctx context.Context, hourUTC int) {
 	log.Printf("[report-scheduler] hour=%02d:00 UTC — sending reports for %d user(s)", hourUTC, len(users))
 
 	for _, u := range users {
-		_, err := s.trigger.BuildAndPushForUser(ctx, u.UserID)
+		_, err := s.trigger.BuildAndSendForUser(ctx, u.UserID)
 		if err != nil {
 			log.Printf("[report-scheduler] error building report for user %s: %v", u.UserID, err)
 		}
