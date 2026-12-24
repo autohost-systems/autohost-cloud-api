@@ -18,6 +18,7 @@ var (
 	ErrUserAlreadyExists    = errors.New("user already exists")
 	ErrInvalidRefreshToken  = errors.New("invalid or expired refresh token")
 	ErrRegistrationDisabled = errors.New("public registration is disabled")
+	ErrTermsNotAccepted     = errors.New("you must accept the terms of service and privacy policy")
 )
 
 // SetupStatus describes the onboarding and registration state of this self-hosted instance.
@@ -29,6 +30,8 @@ type SetupStatus struct {
 	EmailVerification bool `json:"email_verification"`
 	// PasswordReset is true when users can reset a forgotten password by email.
 	PasswordReset bool `json:"password_reset"`
+	// TermsRequired is true when sign-up needs accept_terms (REQUIRE_TERMS_ACCEPTANCE).
+	TermsRequired bool `json:"terms_required"`
 }
 
 // TokenPair holds the access and refresh tokens issued after authentication.
@@ -66,6 +69,8 @@ type AuthRepository interface {
 	ConsumeRefreshToken(tokenHash string) (userID string, err error)
 	CountUsers() (int, error)
 	FindFirstUser() (*User, error)
+	// RecordTermsAcceptance stores when the user accepted the terms of service and privacy policy.
+	RecordTermsAcceptance(userID string, at time.Time) error
 }
 
 // AuthService encapsula la lógica de negocio de autenticación.
@@ -110,7 +115,17 @@ func (s *AuthService) SetOnFirstUserCreated(fn func(userID string)) {
 }
 
 func isRegistrationExplicitlyAllowed() bool {
-	val := strings.ToLower(strings.TrimSpace(os.Getenv("ALLOW_REGISTRATION")))
+	return envTrue("ALLOW_REGISTRATION")
+}
+
+// termsAcceptanceRequired: sign-ups must accept the terms of service and privacy policy
+// (REQUIRE_TERMS_ACCEPTANCE), as on the hosted service. The server's first account, its operator, is exempt.
+func termsAcceptanceRequired() bool {
+	return envTrue("REQUIRE_TERMS_ACCEPTANCE")
+}
+
+func envTrue(key string) bool {
+	val := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
 	return val == "true" || val == "1" || val == "yes"
 }
 
@@ -127,6 +142,7 @@ func (s *AuthService) GetSetupStatus() (*SetupStatus, error) {
 		GoogleOAuthEnabled: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")) != "",
 		EmailVerification:  s.EmailVerificationRequired(),
 		PasswordReset:      s.PasswordResetEnabled(),
+		TermsRequired:      termsAcceptanceRequired() && !needsSetup,
 	}, nil
 }
 
@@ -159,12 +175,13 @@ func (s *AuthService) issueTokenPair(user *User, ua, ip string) (TokenPair, erro
 // En modo self-hosted, permite el registro libre del primer usuario (Setup Wizard)
 // y bloquea registros posteriores a menos que ALLOW_REGISTRATION=true.
 func (s *AuthService) Register(email, name, password string) (userID string, err error) {
-	userID, _, err = s.register(email, name, password)
+	userID, _, err = s.register(email, name, password, false)
 	return userID, err
 }
 
 // register creates the account; pending is true when it must verify its email before signing in.
-func (s *AuthService) register(email, name, password string) (userID string, pending bool, err error) {
+// acceptedTerms says the user accepted the terms of service and privacy policy; it is stored with the date.
+func (s *AuthService) register(email, name, password string, acceptedTerms bool) (userID string, pending bool, err error) {
 	if err := ValidateEmail(email); err != nil {
 		return "", false, err
 	}
@@ -178,13 +195,16 @@ func (s *AuthService) register(email, name, password string) (userID string, pen
 	if count > 0 && !isRegistrationExplicitlyAllowed() {
 		return "", false, ErrRegistrationDisabled
 	}
+	if count > 0 && termsAcceptanceRequired() && !acceptedTerms {
+		return "", false, ErrTermsNotAccepted
+	}
 
 	existing, _ := s.repo.FindUserByEmail(email)
 	if existing != nil {
 		if ok, err := s.reclaimUnverified(existing, name, password); err != nil {
 			return "", false, err
 		} else if ok {
-			return existing.ID, true, nil
+			return existing.ID, true, s.recordTerms(existing.ID, acceptedTerms)
 		}
 		return "", false, ErrUserAlreadyExists
 	}
@@ -202,6 +222,9 @@ func (s *AuthService) register(email, name, password string) (userID string, pen
 	if count == 0 && s.onFirstUserCreated != nil {
 		s.onFirstUserCreated(id)
 	}
+	if err := s.recordTerms(id, acceptedTerms); err != nil {
+		return "", false, err
+	}
 
 	pending, err = s.afterSignup(id, email, name, count == 0)
 	if err != nil {
@@ -210,10 +233,18 @@ func (s *AuthService) register(email, name, password string) (userID string, pen
 	return id, pending, nil
 }
 
+// recordTerms stores the terms acceptance of a new account, when it accepted them.
+func (s *AuthService) recordTerms(userID string, accepted bool) error {
+	if !accepted {
+		return nil
+	}
+	return s.repo.RecordTermsAcceptance(userID, s.now())
+}
+
 // RegisterAndIssue creates an account and signs it in. When the account must verify its email first,
 // pending is true and no tokens are issued: the link it was sent signs it in.
-func (s *AuthService) RegisterAndIssue(email, name, password, ua, ip string) (pair TokenPair, pending bool, err error) {
-	userID, pending, err := s.register(email, name, password)
+func (s *AuthService) RegisterAndIssue(email, name, password string, acceptedTerms bool, ua, ip string) (pair TokenPair, pending bool, err error) {
+	userID, pending, err := s.register(email, name, password, acceptedTerms)
 	if err != nil || pending {
 		return TokenPair{}, pending, err
 	}

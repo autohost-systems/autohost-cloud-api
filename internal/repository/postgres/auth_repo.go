@@ -46,6 +46,14 @@ func (r *AuthRepository) CreateUser(email, name, passwordHash string) (string, e
 	return id, nil
 }
 
+// RecordTermsAcceptance stores when the user accepted the terms of service and privacy policy.
+func (r *AuthRepository) RecordTermsAcceptance(userID string, at time.Time) error {
+	if _, err := r.db.Exec(`UPDATE users SET terms_accepted_at = $2 WHERE id = $1`, userID, at); err != nil {
+		return fmt.Errorf("auth_repo.RecordTermsAcceptance: %w", err)
+	}
+	return nil
+}
+
 // FindUserByEmail busca un usuario por email
 func (r *AuthRepository) FindUserByEmail(email string) (*identity.User, error) {
 	var model UserModel

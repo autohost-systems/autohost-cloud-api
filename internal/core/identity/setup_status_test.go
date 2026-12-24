@@ -7,14 +7,16 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 )
 
 type mockAuthRepo struct {
-	users map[string]*User
+	users         map[string]*User
+	termsAccepted map[string]time.Time
 }
 
 func newMockAuthRepo() *mockAuthRepo {
-	return &mockAuthRepo{users: make(map[string]*User)}
+	return &mockAuthRepo{users: make(map[string]*User), termsAccepted: make(map[string]time.Time)}
 }
 
 func (m *mockAuthRepo) CreateUser(email, name, passwordHash string) (string, error) {
@@ -75,6 +77,11 @@ func (m *mockAuthRepo) FindRefreshToken(tokenHash string) (string, error) {
 
 func (m *mockAuthRepo) ConsumeRefreshToken(tokenHash string) (string, error) {
 	return "", errors.New("not found")
+}
+
+func (m *mockAuthRepo) RecordTermsAcceptance(userID string, at time.Time) error {
+	m.termsAccepted[userID] = at
+	return nil
 }
 
 func (m *mockAuthRepo) CountUsers() (int, error) {

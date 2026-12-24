@@ -133,14 +133,14 @@ func TestEmailVerification_Required(t *testing.T) {
 	h := newVerifyHarness(t, true)
 
 	// The operator's first account needs no email.
-	if _, pending, err := h.svc.RegisterAndIssue("admin@example.com", "Admin", "Admin-pass-1", "", ""); err != nil || pending {
+	if _, pending, err := h.svc.RegisterAndIssue("admin@example.com", "Admin", "Admin-pass-1", false, "", ""); err != nil || pending {
 		t.Fatalf("first account: pending=%v err=%v", pending, err)
 	}
 	if len(h.sender.sent) != 0 {
 		t.Fatalf("emailed the first account: %v", h.sender.sent)
 	}
 
-	pair, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Ana", "Ana-pass-1", "", "")
+	pair, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Ana", "Ana-pass-1", false, "", "")
 	if err != nil || !pending || pair.AccessToken != "" {
 		t.Fatalf("new account: pending=%v tokens=%v err=%v", pending, pair.AccessToken != "", err)
 	}
@@ -164,7 +164,7 @@ func TestEmailVerification_Required(t *testing.T) {
 	if _, err := h.svc.LoginAndIssue("ana@example.com", "Ana-pass-1", "", ""); err != nil {
 		t.Fatalf("verified login: %v", err)
 	}
-	if _, _, err := h.svc.RegisterAndIssue("ana@example.com", "Eve", "Eve-pass-1", "", ""); !errors.Is(err, ErrUserAlreadyExists) {
+	if _, _, err := h.svc.RegisterAndIssue("ana@example.com", "Eve", "Eve-pass-1", false, "", ""); !errors.Is(err, ErrUserAlreadyExists) {
 		t.Fatalf("sign-up over a verified account: %v", err)
 	}
 }
@@ -218,10 +218,10 @@ func TestEmailVerification_Resend(t *testing.T) {
 func TestEmailVerification_SignUpReclaimsAnUnverifiedAddress(t *testing.T) {
 	h := newVerifyHarness(t, true)
 	h.svc.Register("admin@example.com", "Admin", "Admin-pass-1")
-	if _, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Eve", "Eve-pass-1", "", ""); err != nil || !pending {
+	if _, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Eve", "Eve-pass-1", false, "", ""); err != nil || !pending {
 		t.Fatalf("squatter: %v %v", pending, err)
 	}
-	if _, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Ana", "Ana-pass-1", "", ""); err != nil || !pending {
+	if _, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Ana", "Ana-pass-1", false, "", ""); err != nil || !pending {
 		t.Fatalf("owner sign-up: pending=%v err=%v", pending, err)
 	}
 	if _, err := h.svc.VerifyEmail(h.sender.link(t, "ana@example.com"), "", ""); err != nil {
@@ -262,7 +262,7 @@ func TestEmailVerification_GoogleDropsAnUnverifiedPassword(t *testing.T) {
 func TestEmailVerification_Off(t *testing.T) {
 	h := newVerifyHarness(t, false)
 	h.svc.Register("admin@example.com", "Admin", "Admin-pass-1")
-	pair, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Ana", "Ana-pass-1", "", "")
+	pair, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Ana", "Ana-pass-1", false, "", "")
 	if err != nil || pending || pair.AccessToken == "" {
 		t.Fatalf("pending=%v err=%v", pending, err)
 	}

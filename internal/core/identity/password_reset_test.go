@@ -176,7 +176,7 @@ func TestPasswordReset_DeactivatedAccount(t *testing.T) {
 func TestPasswordReset_OwnerTakesBackAnUnverifiedAddress(t *testing.T) {
 	h, _ := newResetHarness(t)
 	h.svc.Register("admin@example.com", "Admin", "Admin-pass-1")
-	if _, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Eve", "Eve-pass-1", "", ""); err != nil || !pending {
+	if _, pending, err := h.svc.RegisterAndIssue("ana@example.com", "Eve", "Eve-pass-1", false, "", ""); err != nil || !pending {
 		t.Fatalf("squatter sign-up: pending=%v err=%v", pending, err)
 	}
 

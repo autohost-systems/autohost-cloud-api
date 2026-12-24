@@ -20,8 +20,9 @@
 #   PANEL_DOMAIN, API_DOMAIN     HTTPS with Caddy and Let's Encrypt (ports 80 and 443); the panel and the API
 #                      then listen on 127.0.0.1 only and gRPC stays on API_DOMAIN:9090 for agents.
 #                      ACME_EMAIL is the address Let's Encrypt writes to.
-#   ALLOW_REGISTRATION, REQUIRE_EMAIL_VERIFICATION (true/false), SMTP_HOST, SMTP_PORT, SMTP_USERNAME,
-#                      SMTP_PASSWORD, SMTP_FROM: sign-up and email (DigitalOcean blocks 25/465/587: use 2525)
+#   ALLOW_REGISTRATION, REQUIRE_EMAIL_VERIFICATION, REQUIRE_TERMS_ACCEPTANCE (true/false), SMTP_HOST,
+#                      SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM: sign-up and email (DigitalOcean
+#                      blocks 25/465/587: use 2525)
 #   EXPERIMENTAL_FEATURES        e.g. clusters, or all
 #   API_DOCS_ENABLED=true        Serve the API reference at /docs
 #   CLOUDFLARE_SERVER_TUNNEL_ENABLED=true
@@ -50,7 +51,7 @@ CADDYFILE_CHANGED=false
 SETTINGS=(
     AUTOHOST_PROFILE AUTOHOST_CHANNEL
     PANEL_DOMAIN API_DOMAIN ACME_EMAIL
-    ALLOW_REGISTRATION REQUIRE_EMAIL_VERIFICATION
+    ALLOW_REGISTRATION REQUIRE_EMAIL_VERIFICATION REQUIRE_TERMS_ACCEPTANCE
     SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM
     EXPERIMENTAL_FEATURES API_DOCS_ENABLED CLOUDFLARE_SERVER_TUNNEL_ENABLED
     BILLING_ENABLED BILLING_DOMAIN BILLING_VERSION
@@ -305,6 +306,7 @@ configure_settings() {
     [[ "$ASK" == true ]] && echo -e "${BOLD}Accounts and email${NC}" >&2
     ask_bool ALLOW_REGISTRATION "Allow anyone to sign up? (y/n)" false
     ask_bool REQUIRE_EMAIL_VERIFICATION "Require email verification for new accounts? (y/n)" "$([[ "$ASK" == true ]] && echo "$ALLOW_REGISTRATION" || echo false)"
+    ask_bool REQUIRE_TERMS_ACCEPTANCE "Ask new accounts to accept the panel's /terms and /privacy? (y/n)" "$([[ "$ASK" == true ]] && echo "$ALLOW_REGISTRATION" || echo false)"
     ask SMTP_HOST "SMTP host (empty = no email)" ""
     if [[ -n "$SMTP_HOST" ]]; then
         ask SMTP_PORT "SMTP port (DigitalOcean blocks 25/465/587)" 2525
@@ -658,6 +660,8 @@ ALLOW_REGISTRATION=false
 # Email verification for new accounts: set SMTP_* and FRONTEND_URL (the panel address in the links).
 # Some clouds block SMTP ports 25/465/587 (DigitalOcean does): use a provider on port 2525.
 REQUIRE_EMAIL_VERIFICATION=false
+# Sign-ups must accept the panel's /terms and /privacy (the date is stored). The first account is exempt.
+REQUIRE_TERMS_ACCEPTANCE=false
 FRONTEND_URL=
 SMTP_HOST=
 SMTP_PORT=587

@@ -68,6 +68,8 @@ type creds struct {
 	Email    string `json:"email"`
 	Name     string `json:"name"`
 	Password string `json:"password"`
+	// AcceptTerms: sign-up only, the user ticked "I agree to the Terms of Service and Privacy Policy".
+	AcceptTerms bool `json:"accept_terms"`
 }
 
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
@@ -91,9 +93,13 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pair, pending, err := h.service.RegisterAndIssue(in.Email, in.Name, in.Password, r.UserAgent(), clientIP(r))
+	pair, pending, err := h.service.RegisterAndIssue(in.Email, in.Name, in.Password, in.AcceptTerms, r.UserAgent(), clientIP(r))
 	if errors.Is(err, identity.ErrRegistrationDisabled) {
 		response.RespondError(w, http.StatusForbidden, "public registration is disabled on this server")
+		return
+	}
+	if errors.Is(err, identity.ErrTermsNotAccepted) {
+		response.RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if errors.Is(err, identity.ErrUserAlreadyExists) {

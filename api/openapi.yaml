@@ -891,7 +891,7 @@ paths:
         "400":
           description: |
             Malformed JSON, email/password missing, an email that is not a plain `user@domain.tld` address,
-            or a password of the wrong length.
+            a password of the wrong length, or `accept_terms` missing when the server requires it.
           content:
             application/json:
               schema:
@@ -903,6 +903,9 @@ paths:
                 invalidEmail:
                   value:
                     error: "invalid email address"
+                termsNotAccepted:
+                  value:
+                    error: "you must accept the terms of service and privacy policy"
                 weakPassword:
                   value:
                     error: "password must be 8 to 72 characters"
@@ -10079,6 +10082,11 @@ components:
         password_reset:
           type: boolean
           description: Whether users can reset a forgotten password by email (the server has SMTP).
+        terms_required:
+          type: boolean
+          description: |
+            Whether sign-up needs `accept_terms` (`REQUIRE_TERMS_ACCEPTANCE=true`). Always false before the
+            first account exists: the operator's own account is exempt.
 
     VerificationRequired:
       type: object
@@ -10102,6 +10110,11 @@ components:
           maxLength: 72
         name:
           type: string
+        accept_terms:
+          type: boolean
+          description: |
+            The user accepted the terms of service and privacy policy; the date is stored. Required when
+            `terms_required` in `GET /v1/auth/setup-status` is true.
 
     LoginRequest:
       type: object
