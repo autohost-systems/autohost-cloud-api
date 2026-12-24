@@ -118,7 +118,8 @@ func (h *UserHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, identity.ErrUserAlreadyExists):
 			response.RespondError(w, http.StatusConflict, "email already exists")
-		case errors.Is(err, identity.ErrInvalidRole), errors.Is(err, identity.ErrCredentialsRequired):
+		case errors.Is(err, identity.ErrInvalidRole), errors.Is(err, identity.ErrCredentialsRequired),
+			errors.Is(err, identity.ErrInvalidEmail):
 			response.RespondError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, identity.ErrNodeNotFound):
 			response.RespondError(w, http.StatusNotFound, err.Error())
@@ -192,7 +193,7 @@ func (h *UserHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 			response.RespondError(w, http.StatusConflict, "email already exists")
 		case errors.Is(err, identity.ErrCannotDemoteLastAdmin):
 			response.RespondError(w, http.StatusBadRequest, err.Error())
-		case errors.Is(err, identity.ErrInvalidRole):
+		case errors.Is(err, identity.ErrInvalidRole), errors.Is(err, identity.ErrInvalidEmail):
 			response.RespondError(w, http.StatusBadRequest, err.Error())
 		default:
 			log.Printf("[ERROR] update user %s: %v", targetID, err)

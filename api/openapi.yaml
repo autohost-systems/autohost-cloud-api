@@ -889,7 +889,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/VerificationRequired"
         "400":
-          description: Malformed JSON, email/password missing, or a password of the wrong length.
+          description: |
+            Malformed JSON, email/password missing, an email that is not a plain `user@domain.tld` address,
+            or a password of the wrong length.
           content:
             application/json:
               schema:
@@ -898,6 +900,9 @@ paths:
                 missing:
                   value:
                     error: "email and password required"
+                invalidEmail:
+                  value:
+                    error: "invalid email address"
                 weakPassword:
                   value:
                     error: "password must be 8 to 72 characters"
@@ -2366,7 +2371,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/User"
         "400":
-          description: Malformed JSON, email or password missing, or invalid role.
+          description: Malformed JSON, email or password missing, invalid email address, or invalid role.
           content:
             application/json:
               schema:
@@ -2473,7 +2478,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/User"
         "400":
-          description: Malformed JSON, invalid role, or the change would leave no active admin.
+          description: Malformed JSON, invalid email address, invalid role, or the change would leave no active admin.
           content:
             application/json:
               schema:

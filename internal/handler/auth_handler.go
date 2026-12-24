@@ -77,8 +77,13 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	in.Email = strings.TrimSpace(in.Email)
 	if in.Email == "" || in.Password == "" {
 		response.RespondError(w, http.StatusBadRequest, "email and password required")
+		return
+	}
+	if err := identity.ValidateEmail(in.Email); err != nil {
+		response.RespondError(w, http.StatusBadRequest, "invalid email address")
 		return
 	}
 	if err := identity.ValidatePassword(in.Password); err != nil {

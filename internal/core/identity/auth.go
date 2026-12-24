@@ -165,6 +165,9 @@ func (s *AuthService) Register(email, name, password string) (userID string, err
 
 // register creates the account; pending is true when it must verify its email before signing in.
 func (s *AuthService) register(email, name, password string) (userID string, pending bool, err error) {
+	if err := ValidateEmail(email); err != nil {
+		return "", false, err
+	}
 	s.signupMu.Lock()
 	defer s.signupMu.Unlock()
 

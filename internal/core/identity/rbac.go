@@ -268,6 +268,9 @@ func (s *RBACService) CreateUser(actorID string, in CreateUserInput) (*UserWithP
 	if email == "" || in.Password == "" {
 		return nil, ErrCredentialsRequired
 	}
+	if err := ValidateEmail(email); err != nil {
+		return nil, err
+	}
 
 	role := strings.ToLower(strings.TrimSpace(in.Role))
 	if role == "" {
@@ -326,6 +329,9 @@ func (s *RBACService) UpdateUser(actorID, targetUserID string, in UpdateUserInpu
 	if in.Email != nil {
 		trimmed := strings.ToLower(strings.TrimSpace(*in.Email))
 		if trimmed != "" && trimmed != strings.ToLower(target.Email) {
+			if err := ValidateEmail(trimmed); err != nil {
+				return nil, err
+			}
 			existing, err := s.repo.GetUserByEmail(trimmed)
 			if err != nil {
 				return nil, err
