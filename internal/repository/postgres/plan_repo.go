@@ -46,7 +46,7 @@ func (r *PlanRepository) GetUserUsageCounts(userID string) (nodesCount, projects
 
 const planColumns = `p.id, p.name, p.description, p.is_default, p.max_nodes, p.max_scheduled_tasks,
 	p.max_service_monitors, p.max_file_shares, p.max_backup_storage_bytes, p.max_ai_diagnostics_month,
-	p.max_assistant_messages_day, p.features, p.created_at, p.updated_at`
+	p.max_assistant_messages_day, p.features, p.metrics_retention_days, p.created_at, p.updated_at`
 
 // planRow scans a plan with its features array.
 type planRow struct {
@@ -158,10 +158,11 @@ func (r *PlanRepository) CreatePlan(in identity.PlanInput) (*identity.Plan, erro
 		l := in.Limits
 		_, err := tx.Exec(`INSERT INTO plans (id, name, description, is_default, max_nodes, max_scheduled_tasks,
 			max_service_monitors, max_file_shares, max_backup_storage_bytes, max_ai_diagnostics_month,
-			max_assistant_messages_day, features) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			max_assistant_messages_day, features, metrics_retention_days)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			in.ID, in.Name, in.Description, in.IsDefault, l.MaxNodes, l.MaxScheduledTasks, l.MaxServiceMonitors,
 			l.MaxFileShares, l.MaxBackupStorageBytes, l.MaxAIDiagnosticsMonth, l.MaxAssistantMessagesDay,
-			pq.StringArray(nonNilStrings(in.Features)))
+			pq.StringArray(nonNilStrings(in.Features)), in.MetricsRetentionDays)
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
 			return identity.ErrPlanExists
@@ -187,11 +188,12 @@ func (r *PlanRepository) UpdatePlan(id string, in identity.PlanInput) (*identity
 		l := in.Limits
 		res, err := tx.Exec(`UPDATE plans SET name = $2, description = $3, is_default = $4, max_nodes = $5,
 			max_scheduled_tasks = $6, max_service_monitors = $7, max_file_shares = $8, max_backup_storage_bytes = $9,
-			max_ai_diagnostics_month = $10, max_assistant_messages_day = $11, features = $12, updated_at = now()
+			max_ai_diagnostics_month = $10, max_assistant_messages_day = $11, features = $12,
+			metrics_retention_days = $13, updated_at = now()
 			WHERE id = $1`,
 			id, in.Name, in.Description, in.IsDefault, l.MaxNodes, l.MaxScheduledTasks, l.MaxServiceMonitors,
 			l.MaxFileShares, l.MaxBackupStorageBytes, l.MaxAIDiagnosticsMonth, l.MaxAssistantMessagesDay,
-			pq.StringArray(nonNilStrings(in.Features)))
+			pq.StringArray(nonNilStrings(in.Features)), in.MetricsRetentionDays)
 		if err != nil {
 			return err
 		}

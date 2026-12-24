@@ -7462,6 +7462,7 @@ paths:
                 max_backup_storage_bytes: 1073741824
                 max_ai_diagnostics_month: 20
                 max_assistant_messages_day: 50
+              metrics_retention_days: 7
       responses:
         "201":
           description: Plan created.
@@ -12855,6 +12856,13 @@ components:
           items:
             $ref: "#/components/schemas/PlanFeature"
           description: Features the plan unlocks. Missing or empty unlocks none.
+        metrics_retention_days:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 365
+          description: |
+            Days the node and container metrics of the plan's users are kept. Null or missing uses the
+            server's default (`METRICS_RETENTION_DAYS`, 30 days); admins always get the default.
 
     PlanFeature:
       type: string
@@ -12863,7 +12871,7 @@ components:
 
     Plan:
       type: object
-      required: [id, name, description, is_default, limits, features, users_count, created_at, updated_at]
+      required: [id, name, description, is_default, limits, features, metrics_retention_days, users_count, created_at, updated_at]
       properties:
         id:
           type: string
@@ -12879,6 +12887,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PlanFeature"
+        metrics_retention_days:
+          type: [integer, "null"]
+          description: Days metrics are kept; null is the server's default.
         users_count:
           type: integer
           description: Users with this plan.

@@ -59,6 +59,9 @@ services:
       MCP_ENABLED: ${MCP_ENABLED:-true}
       # Experimental features (comma-separated, or "all"): clusters = Docker Swarm and database clusters
       EXPERIMENTAL_FEATURES: ${EXPERIMENTAL_FEATURES:-}
+      # Days node/container metrics and finished jobs are kept (a plan can set its own metrics retention)
+      METRICS_RETENTION_DAYS: ${METRICS_RETENTION_DAYS:-30}
+      JOBS_RETENTION_DAYS: ${JOBS_RETENTION_DAYS:-30}
       # Serves the OpenAPI spec at /openapi.yaml and a reference at /docs
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       # One Cloudflare Tunnel on this server (admin's account) for every node; off = nodes run their own

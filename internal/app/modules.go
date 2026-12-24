@@ -18,6 +18,7 @@ import (
 	"github.com/arturo/autohost-cloud-api/internal/core/jobs"
 	"github.com/arturo/autohost-cloud-api/internal/core/network"
 	"github.com/arturo/autohost-cloud-api/internal/core/node"
+	"github.com/arturo/autohost-cloud-api/internal/core/retention"
 	"github.com/arturo/autohost-cloud-api/internal/dispatcher"
 	"github.com/arturo/autohost-cloud-api/internal/events"
 	"github.com/arturo/autohost-cloud-api/internal/filetransfer"
@@ -51,6 +52,7 @@ var RepositoryModule = fx.Provide(
 	fx.Annotate(postgres.NewMarketplaceRepository, fx.As(new(apps.MarketplaceRepository))),
 	fx.Annotate(postgres.NewAlertEventRepository, fx.As(new(node.AlertEventRepository))),
 	fx.Annotate(postgres.NewPlanRepository, fx.As(new(identity.PlanRepository))),
+	fx.Annotate(postgres.NewRetentionRepository, fx.As(new(retention.Repository))),
 	fx.Annotate(postgres.NewProjectRepository, fx.As(new(apps.ProjectRepository))),
 	fx.Annotate(postgres.NewServiceMonitorRepository, fx.As(new(apps.ServiceMonitorRepository))),
 	fx.Annotate(postgres.NewMonitorStatsRepository, fx.As(new(apps.MonitorStatsRepository))),
@@ -119,6 +121,7 @@ var ServiceModule = fx.Provide(
 		return svc
 	},
 	identity.NewPlanService,
+	retention.NewService,
 	apps.NewProjectService,
 	apps.NewServiceMonitorService,
 	apps.NewMonitorStatsService,

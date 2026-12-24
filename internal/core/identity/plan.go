@@ -139,6 +139,9 @@ type Plan struct {
 	PlanLimits `json:"limits"`
 	// Features are the functions the plan unlocks (PlanFeatures).
 	Features []string `json:"features" db:"-"`
+	// MetricsRetentionDays is how long the metrics of the users' nodes are kept; nil = the server's
+	// default (METRICS_RETENTION_DAYS).
+	MetricsRetentionDays *int64 `json:"metrics_retention_days" db:"metrics_retention_days"`
 	// UsersCount is how many users have the plan (listings only).
 	UsersCount int       `json:"users_count" db:"users_count"`
 	CreatedAt  time.Time `json:"created_at" db:"created_at"`
@@ -153,7 +156,12 @@ type PlanInput struct {
 	IsDefault   bool       `json:"is_default"`
 	Limits      PlanLimits `json:"limits"`
 	Features    []string   `json:"features"`
+	// MetricsRetentionDays: 1 to MaxMetricsRetentionDays, or nil for the server's default.
+	MetricsRetentionDays *int64 `json:"metrics_retention_days"`
 }
+
+// MaxMetricsRetentionDays caps a plan's metrics retention.
+const MaxMetricsRetentionDays = 365
 
 // Has reports whether the plan includes a feature.
 func (p *Plan) Has(feature string) bool {
@@ -460,6 +468,9 @@ func validatePlan(in *PlanInput, creating bool) error {
 		if v != nil && *v < 0 {
 			return fmt.Errorf("%w: limits must be 0 or more (null for unlimited)", ErrInvalidPlan)
 		}
+	}
+	if d := in.MetricsRetentionDays; d != nil && (*d < 1 || *d > MaxMetricsRetentionDays) {
+		return fmt.Errorf("%w: metrics_retention_days must be 1 to %d (null for the server's default)", ErrInvalidPlan, MaxMetricsRetentionDays)
 	}
 	features := []string{}
 	for _, f := range in.Features {

@@ -11,11 +11,13 @@ import (
 	"github.com/arturo/autohost-cloud-api/internal/core/apps"
 	"github.com/arturo/autohost-cloud-api/internal/core/dbreplication"
 	"github.com/arturo/autohost-cloud-api/internal/core/node"
+	"github.com/arturo/autohost-cloud-api/internal/core/retention"
 )
 
 // CleanupScheduler periodically deletes expired data:
 // - log diagnostics: pending / rejected after 48 hours, approved after 30 days
 // - service health events: after apps.HealthEventRetention
+// - node and container metrics, finished jobs and usage events (retention.Service)
 //
 // It also fails, every few minutes, the app migrations and database replication groups that stopped
 // responding, and asks for the status of every database replica.
@@ -24,6 +26,7 @@ type CleanupScheduler struct {
 	monitorSvc    *apps.ServiceMonitorService
 	migrations    StaleMigrationSweeper
 	replication   ReplicationPoller
+	retention     *retention.Service
 }
 
 // ReplicationPoller follows database replication groups (dbreplication.Service).
@@ -43,8 +46,8 @@ type StaleMigrationSweeper interface {
 // staleMigrationCheckInterval is how often stale app migrations are looked for.
 const staleMigrationCheckInterval = 10 * time.Minute
 
-func NewCleanupScheduler(diagnosticSvc *node.LogDiagnosticService, monitorSvc *apps.ServiceMonitorService, migrations *apps.MigrationRunner, replication *dbreplication.Service) *CleanupScheduler {
-	return &CleanupScheduler{diagnosticSvc: diagnosticSvc, monitorSvc: monitorSvc, migrations: migrations, replication: replication}
+func NewCleanupScheduler(diagnosticSvc *node.LogDiagnosticService, monitorSvc *apps.ServiceMonitorService, migrations *apps.MigrationRunner, replication *dbreplication.Service, ret *retention.Service) *CleanupScheduler {
+	return &CleanupScheduler{diagnosticSvc: diagnosticSvc, monitorSvc: monitorSvc, migrations: migrations, replication: replication, retention: ret}
 }
 
 func (s *CleanupScheduler) Start(ctx context.Context) {
@@ -90,6 +93,13 @@ func (s *CleanupScheduler) runCleanup(ctx context.Context) {
 			log.Printf("[cleanup-scheduler] error purging old health events: %v", err)
 		} else if deleted > 0 {
 			log.Printf("[cleanup-scheduler] purged %d old service health event(s)", deleted)
+		}
+	}
+	if s.retention != nil {
+		res := s.retention.Purge(ctx)
+		if res != (retention.Result{}) {
+			log.Printf("[cleanup-scheduler] purged %d node metric(s), %d container metric(s), %d finished job(s) and %d usage event(s)",
+				res.NodeMetrics, res.ContainerMetrics, res.Jobs, res.UsageEvents)
 		}
 	}
 }
