@@ -117,36 +117,34 @@ func (s *AuthService) RequestPasswordReset(email string) error {
 	return nil
 }
 
-// ResetPassword consumes a link, sets the new password, signs out every session and signs the user in.
-func (s *AuthService) ResetPassword(token, password, ua, ip string) (TokenPair, error) {
+// ResetPassword consumes a link, sets the new password and signs out every session. It does not sign the
+// user in: they sign in with the new password, which confirms they know it.
+func (s *AuthService) ResetPassword(token, password string) error {
 	if s.reset == nil {
-		return TokenPair{}, ErrPasswordResetUnavailable
+		return ErrPasswordResetUnavailable
 	}
 	if err := ValidatePassword(password); err != nil {
-		return TokenPair{}, err
+		return err
 	}
 	if strings.TrimSpace(token) == "" {
-		return TokenPair{}, ErrInvalidResetToken
+		return ErrInvalidResetToken
 	}
 	userID, err := s.reset.repo.ConsumeResetToken(hashLinkToken(token), s.now())
 	if err != nil {
-		return TokenPair{}, err
+		return err
 	}
 	user, err := s.repo.FindUserByID(userID)
 	if err != nil || user == nil {
-		return TokenPair{}, ErrInvalidResetToken
+		return ErrInvalidResetToken
 	}
 	if user.Role != "" && !user.IsActive {
-		return TokenPair{}, ErrUserDeactivated
+		return ErrUserDeactivated
 	}
 	hash, err := platform.HashPassword(password)
 	if err != nil {
-		return TokenPair{}, err
+		return err
 	}
-	if err := s.reset.repo.ResetPassword(userID, hash); err != nil {
-		return TokenPair{}, err
-	}
-	return s.issueTokenPair(user, ua, ip)
+	return s.reset.repo.ResetPassword(userID, hash)
 }
 
 func resetEmail(to, name, link string) mailer.Message {
@@ -155,14 +153,14 @@ func resetEmail(to, name, link string) mailer.Message {
 		greeting = "Hi " + n + ","
 	}
 	text := greeting + "\n\nSomeone asked to reset the password of your AutoHost account. Set a new one here:\n\n" + link +
-		"\n\nThe link works once and expires in 1 hour. Setting a new password signs out your other sessions." +
+		"\n\nThe link works once and expires in 1 hour. Setting a new password signs out all your sessions." +
 		" If you did not ask for it, ignore this email: your password stays the same.\n"
 	h := `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#111;line-height:1.5">` +
 		`<p>` + html.EscapeString(greeting) + `</p>` +
 		`<p>Someone asked to reset the password of your AutoHost account. Set a new one here:</p>` +
 		`<p><a href="` + html.EscapeString(link) + `" style="display:inline-block;padding:10px 18px;background:#2563eb;color:#fff;border-radius:6px;text-decoration:none">Set a new password</a></p>` +
 		`<p style="color:#555;font-size:13px">Or open this link: ` + html.EscapeString(link) + `</p>` +
-		`<p style="color:#555;font-size:13px">The link works once and expires in 1 hour. Setting a new password signs out your other sessions. If you did not ask for it, ignore this email: your password stays the same.</p>` +
+		`<p style="color:#555;font-size:13px">The link works once and expires in 1 hour. Setting a new password signs out all your sessions. If you did not ask for it, ignore this email: your password stays the same.</p>` +
 		`</body></html>`
 	return mailer.Message{To: to, Subject: "Reset your AutoHost password", Text: text, HTML: h}
 }

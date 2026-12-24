@@ -94,17 +94,16 @@ func TestPasswordReset_SetsANewPassword(t *testing.T) {
 	tok := resetLink(t, h, "admin@example.com")
 
 	// A weak password is refused before the link is spent.
-	if _, err := h.svc.ResetPassword(tok, "short", "", ""); !errors.Is(err, ErrWeakPassword) {
+	if err := h.svc.ResetPassword(tok, "short"); !errors.Is(err, ErrWeakPassword) {
 		t.Fatalf("weak password: %v", err)
 	}
-	pair, err := h.svc.ResetPassword(tok, "New-pass-123", "", "")
-	if err != nil || pair.AccessToken == "" {
+	if err := h.svc.ResetPassword(tok, "New-pass-123"); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 	if !r.revoked["user-admin@example.com"] {
 		t.Fatal("other sessions were not signed out")
 	}
-	if _, err := h.svc.ResetPassword(tok, "Other-pass-123", "", ""); !errors.Is(err, ErrInvalidResetToken) {
+	if err := h.svc.ResetPassword(tok, "Other-pass-123"); !errors.Is(err, ErrInvalidResetToken) {
 		t.Fatalf("link used twice: %v", err)
 	}
 	if _, err := h.svc.LoginAndIssue("admin@example.com", "Admin-pass-1", "", ""); !errors.Is(err, ErrInvalidCredentials) {
@@ -137,7 +136,7 @@ func TestPasswordReset_UnknownAddressAndCooldown(t *testing.T) {
 		t.Fatalf("no new email after the cooldown")
 	}
 	// The new link replaces the old one.
-	if _, err := h.svc.ResetPassword(first, "New-pass-123", "", ""); !errors.Is(err, ErrInvalidResetToken) {
+	if err := h.svc.ResetPassword(first, "New-pass-123"); !errors.Is(err, ErrInvalidResetToken) {
 		t.Fatalf("replaced link still works: %v", err)
 	}
 }
@@ -148,7 +147,7 @@ func TestPasswordReset_LinkExpires(t *testing.T) {
 	h.svc.RequestPasswordReset("admin@example.com")
 	tok := resetLink(t, h, "admin@example.com")
 	h.clock = h.clock.Add(resetLinkTTL + time.Minute)
-	if _, err := h.svc.ResetPassword(tok, "New-pass-123", "", ""); !errors.Is(err, ErrInvalidResetToken) {
+	if err := h.svc.ResetPassword(tok, "New-pass-123"); !errors.Is(err, ErrInvalidResetToken) {
 		t.Fatalf("expired link: %v", err)
 	}
 }
@@ -161,7 +160,7 @@ func TestPasswordReset_DeactivatedAccount(t *testing.T) {
 
 	u := h.auth.users["admin@example.com"]
 	u.Role, u.IsActive = "admin", false
-	if _, err := h.svc.ResetPassword(tok, "New-pass-123", "", ""); !errors.Is(err, ErrUserDeactivated) {
+	if err := h.svc.ResetPassword(tok, "New-pass-123"); !errors.Is(err, ErrUserDeactivated) {
 		t.Fatalf("deactivated account reset: %v", err)
 	}
 	h.clock = h.clock.Add(resetResendCooler + time.Second)
@@ -182,7 +181,7 @@ func TestPasswordReset_OwnerTakesBackAnUnverifiedAddress(t *testing.T) {
 	}
 
 	h.svc.RequestPasswordReset("ana@example.com")
-	if _, err := h.svc.ResetPassword(resetLink(t, h, "ana@example.com"), "Ana-pass-123", "", ""); err != nil {
+	if err := h.svc.ResetPassword(resetLink(t, h, "ana@example.com"), "Ana-pass-123"); err != nil {
 		t.Fatalf("owner reset: %v", err)
 	}
 	if _, err := h.svc.LoginAndIssue("ana@example.com", "Eve-pass-1", "", ""); !errors.Is(err, ErrInvalidCredentials) {
@@ -202,7 +201,7 @@ func TestPasswordReset_OffWithoutSMTPOrPanelURL(t *testing.T) {
 	if err := h.svc.RequestPasswordReset("admin@example.com"); !errors.Is(err, ErrPasswordResetUnavailable) {
 		t.Fatalf("request without SMTP: %v", err)
 	}
-	if _, err := h.svc.ResetPassword("x", "New-pass-123", "", ""); !errors.Is(err, ErrPasswordResetUnavailable) {
+	if err := h.svc.ResetPassword("x", "New-pass-123"); !errors.Is(err, ErrPasswordResetUnavailable) {
 		t.Fatalf("reset without SMTP: %v", err)
 	}
 	t.Setenv("FRONTEND_URL", "")

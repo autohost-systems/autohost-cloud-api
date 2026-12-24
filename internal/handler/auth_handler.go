@@ -404,7 +404,7 @@ func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	response.RespondJSON(w, http.StatusAccepted, map[string]bool{"sent": true})
 }
 
-// ResetPassword sets a new password with a reset link, signs out every other session and signs in.
+// ResetPassword sets a new password with a reset link and signs out every session; the user then signs in.
 // POST /v1/auth/reset-password
 func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -419,7 +419,7 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	pair, err := h.service.ResetPassword(in.Token, in.Password, r.UserAgent(), clientIP(r))
+	err := h.service.ResetPassword(in.Token, in.Password)
 	switch {
 	case errors.Is(err, identity.ErrPasswordResetUnavailable):
 		response.RespondError(w, http.StatusNotFound, err.Error())
@@ -431,6 +431,6 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[ERROR] reset password: %v", err)
 		response.RespondError(w, http.StatusInternalServerError, "internal error")
 	default:
-		response.RespondJSON(w, http.StatusOK, pair)
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

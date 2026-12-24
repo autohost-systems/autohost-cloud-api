@@ -1130,9 +1130,9 @@ paths:
       operationId: resetPassword
       summary: Set a new password with a reset link
       description: |
-        Consumes a reset link, sets the new password (8 to 72 characters), marks the email verified,
-        revokes every refresh token of the account and signs the user in. Rate limited per client IP
-        (30/min).
+        Consumes a reset link, sets the new password (8 to 72 characters), marks the email verified and
+        revokes every refresh token of the account. It does not sign the user in: they sign in with
+        the new password. Rate limited per client IP (30/min).
       security: []
       requestBody:
         required: true
@@ -1151,12 +1151,8 @@ paths:
                   minLength: 8
                   maxLength: 72
       responses:
-        "200":
-          description: Password changed; the user is signed in and other sessions are signed out.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TokenPair"
+        "204":
+          description: Password changed; every session is signed out.
         "400":
           description: No token, a password of the wrong length, or a link that is unknown, used or expired.
           content:
