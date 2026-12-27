@@ -3,7 +3,7 @@
 # AutoHost Self-Hosted 1-Click Installer
 # Installs Docker Compose stack (Postgres + API + Web) and the host Agent
 #
-#   curl -fsSL https://github.com/arturo-enriquez-v/autohost-cloud-api/releases/latest/download/install.sh | sudo bash
+#   curl -fsSL https://github.com/autohost-systems/autohost-cloud-api/releases/latest/download/install.sh | sudo bash
 #
 # Running it again upgrades to the latest release and keeps the existing .env; a setting given as a
 # variable on a re-run changes it there. Every option is a variable, so it also works unattended:
@@ -37,8 +37,8 @@
 
 set -euo pipefail
 
-REPO_API="arturo-enriquez-v/autohost-cloud-api"
-REPO_AGENT="arturo-enriquez-v/autohost-agent"
+REPO_API="autohost-systems/autohost-cloud-api"
+REPO_AGENT="autohost-systems/autohost-agent"
 INSTALL_DIR="${AUTOHOST_INSTALL_DIR:-/opt/autohost}"
 ENV_FILE="$INSTALL_DIR/.env"
 AUTOHOST_VERSION="${AUTOHOST_VERSION:-}"

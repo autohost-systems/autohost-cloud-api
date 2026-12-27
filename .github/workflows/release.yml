@@ -22,13 +22,14 @@ jobs:
       - name: Wait for the API and web images
         env:
           TAG: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           for repo in autohost-cloud-api autohost-cloud-lite; do
             for i in $(seq 1 120); do
-              token=$(curl -fsS "https://ghcr.io/token?scope=repository:arturo-enriquez-v/${repo}:pull" | jq -r .token)
+              token=$(curl -fsS "https://ghcr.io/token?scope=repository:${OWNER}/${repo}:pull" | jq -r .token)
               code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
                 -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
-                "https://ghcr.io/v2/arturo-enriquez-v/${repo}/manifests/${TAG}")
+                "https://ghcr.io/v2/${OWNER}/${repo}/manifests/${TAG}")
               if [ "$code" = 200 ]; then echo "${repo}:${TAG} is published"; break; fi
               if [ "$i" = 120 ]; then echo "::error::${repo}:${TAG} was not published in time"; exit 1; fi
               sleep 30

@@ -102,7 +102,10 @@ cleanup() {
         docker rm -f autohost-web autohost-api autohost-db autohost-migrate 2>/dev/null || true
         # Remove cached/old AutoHost images so reinstall pulls fresh ones
         info "Removing local AutoHost Docker images..."
-        docker rmi -f ghcr.io/arturo-enriquez-v/autohost-cloud-lite:latest \
+        # (arturo-enriquez-v is where images were published up to v0.9.0)
+        docker rmi -f ghcr.io/autohost-systems/autohost-cloud-lite:latest \
+                      ghcr.io/autohost-systems/autohost-cloud-api:latest \
+                      ghcr.io/arturo-enriquez-v/autohost-cloud-lite:latest \
                       ghcr.io/arturo-enriquez-v/autohost-cloud-api:latest 2>/dev/null || true
     fi
     success "Docker containers and images cleaned."
@@ -145,7 +148,7 @@ cleanup() {
     echo -e "${GREEN}${BOLD}========================================================================${NC}"
     echo ""
     echo -e "You can now run a fresh installation at any time with:"
-    echo -e "  ${BOLD}curl -fsSL https://github.com/arturo-enriquez-v/autohost-cloud-api/releases/latest/download/install.sh | sudo bash${NC}"
+    echo -e "  ${BOLD}curl -fsSL https://github.com/autohost-systems/autohost-cloud-api/releases/latest/download/install.sh | sudo bash${NC}"
     echo ""
 }
 
