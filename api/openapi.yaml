@@ -6284,8 +6284,9 @@ paths:
       operationId: reportVPNStatus
       summary: Report the node's VPN IP (agent)
       description: |
-        Stores the node's VPN address, used to reach it from the API (Cloudflare Tunnel, file shares). An empty
-        `ip_vpn` clears it.
+        Stores the node's VPN address, used by other nodes (clusters, database replication) and by the API
+        (Cloudflare Tunnel, file shares) to reach it. The agent reports its Tailscale address when it changes.
+        An empty `ip_vpn` clears it.
       security:
         - nodeToken: []
       requestBody:
@@ -12382,7 +12383,7 @@ components:
       type: string
       format: uri
       description: |
-        URL to send logs to: on the master node's VPN or local IP when it is known, otherwise from
+        URL to send logs to: from `API_PUBLIC_URL` when it is set, then the master node's VPN or local IP,
         `NEXT_PUBLIC_API_URL` or the request host.
       examples: ["http://100.64.0.1:8080/v1/external-logs/ingest"]
 

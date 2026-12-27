@@ -7,10 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +17,7 @@ import (
 	"github.com/arturo/autohost-cloud-api/internal/core/node"
 	"github.com/arturo/autohost-cloud-api/internal/handler/middleware"
 	"github.com/arturo/autohost-cloud-api/internal/handler/response"
+	"github.com/arturo/autohost-cloud-api/internal/platform"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -62,31 +61,23 @@ func ingestRateLimit(next http.Handler) http.Handler {
 	})
 }
 
+// resolveIngestURL returns the URL shown to users for sending logs: the API's public URL when it is set,
+// and otherwise the address remote agents use.
 func (h *ExternalLogHandler) resolveIngestURL(r *http.Request) string {
+	var localIPs []string
 	if h.nodeSvc != nil {
 		if localNode, err := h.nodeSvc.FindLocalNode(); err == nil && localNode != nil {
-			if localNode.IPVPN != nil && *localNode.IPVPN != "" {
-				return fmt.Sprintf("http://%s:8080/v1/external-logs/ingest", *localNode.IPVPN)
+			if localNode.IPVPN != nil {
+				localIPs = append(localIPs, *localNode.IPVPN)
 			}
-			if localNode.IPLocal != "" {
-				return fmt.Sprintf("http://%s:8080/v1/external-logs/ingest", localNode.IPLocal)
-			}
+			localIPs = append(localIPs, localNode.IPLocal)
 		}
 	}
-
-	if extURL := os.Getenv("NEXT_PUBLIC_API_URL"); extURL != "" {
-		return strings.TrimRight(extURL, "/") + "/v1/external-logs/ingest"
-	}
-
+	fallback := "http://localhost:8080"
 	if r != nil && r.Host != "" {
-		proto := "http"
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-			proto = "https"
-		}
-		return fmt.Sprintf("%s://%s/v1/external-logs/ingest", proto, r.Host)
+		fallback = publicBaseURL(r)
 	}
-
-	return "http://localhost:8080/v1/external-logs/ingest"
+	return platform.AgentAPIURL(localIPs, fallback) + "/v1/external-logs/ingest"
 }
 
 func (h *ExternalLogHandler) IngestRoutes() chi.Router {
