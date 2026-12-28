@@ -14,7 +14,7 @@ const secret = "0123456789abcdef0123456789abcdef"
 
 func TestTicketRoundTrip(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	tk, err := Sign(secret, Claims{UserID: "u1", Email: "a@b.c", Action: ActionCheckout, Target: "pro"}, now)
+	tk, err := Sign(secret, Claims{UserID: "u1", Email: "a@b.c", PlanID: "free"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestTicketRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.UserID != "u1" || c.Target != "pro" || c.Version != Version || len(c.ID) != 32 || c.ExpiresAt != now.Add(TTL).Unix() {
+	if c.UserID != "u1" || c.PlanID != "free" || c.Version != Version || len(c.ID) != 32 || c.ExpiresAt != now.Add(TTL).Unix() {
 		t.Fatalf("claims = %+v", c)
 	}
 	other, _ := Sign(secret, Claims{UserID: "u1"}, now)
@@ -33,9 +33,9 @@ func TestTicketRoundTrip(t *testing.T) {
 
 func TestTicketRejects(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	tk, _ := Sign(secret, Claims{UserID: "u1", Action: ActionPortal}, now)
+	tk, _ := Sign(secret, Claims{UserID: "u1"}, now)
 	payload, sig, _ := strings.Cut(tk, ".")
-	forged, _ := Sign(secret, Claims{UserID: "u2", Action: ActionPortal}, now)
+	forged, _ := Sign(secret, Claims{UserID: "u2"}, now)
 	forgedPayload, _, _ := strings.Cut(forged, ".")
 
 	cases := map[string]struct {
@@ -58,14 +58,14 @@ func TestTicketRejects(t *testing.T) {
 
 // fixedTicket follows the format in the package comment, computed with openssl. The billing service's
 // tests check the same ticket, so the two sides cannot drift apart.
-const fixedTicket = "eyJ2IjoxLCJqdGkiOiJ0LTEiLCJzdWIiOiJ1MSIsImVtYWlsIjoiYUBiLmMiLCJhY3QiOiJjaGVja291dCIsInRhcmdldCI6InBybyIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwfQ.zX7Nifi6qno7tGyyFCRY5WqB7txWQJhcNM0gdVXAeUQ"
+const fixedTicket = "eyJ2IjoxLCJqdGkiOiJ0LTEiLCJzdWIiOiJ1MSIsImVtYWlsIjoiYUBiLmMiLCJwbGFuIjoiZnJlZSIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMzAwfQ.L0kF0c3Dt1oYf6jvB05IFarAfaytx8NpIeafOX2Sacg"
 
 func TestTicketMatchesTheFormat(t *testing.T) {
 	c, err := Verify(secret, fixedTicket, time.Unix(1_800_000_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ID != "t-1" || c.UserID != "u1" || c.Action != ActionCheckout || c.Target != "pro" {
+	if c.ID != "t-1" || c.UserID != "u1" || c.PlanID != "free" {
 		t.Fatalf("claims = %+v", c)
 	}
 }

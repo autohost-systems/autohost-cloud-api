@@ -25,13 +25,6 @@ func (linkPlanRepo) GetUserPlan(string) (*identity.UserPlan, error) {
 	return &identity.UserPlan{Role: identity.RoleMember, IsActive: true, Plan: &identity.Plan{ID: "free"}}, nil
 }
 
-func (linkPlanRepo) GetPlan(id string) (*identity.Plan, error) {
-	if id != "pro" {
-		return nil, identity.ErrPlanNotFound
-	}
-	return &identity.Plan{ID: id}, nil
-}
-
 type linkAuthRepo struct {
 	identity.AuthRepository
 	active bool
@@ -51,9 +44,9 @@ func newLinkRouter(active bool) http.Handler {
 	return r
 }
 
-func postLink(t *testing.T, r http.Handler, auth, body string) *httptest.ResponseRecorder {
+func postLink(t *testing.T, r http.Handler, auth string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/billing/link", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/v1/billing/link", nil)
 	if auth != "" {
 		req.Header.Set("Authorization", "Bearer "+auth)
 	}
@@ -66,12 +59,12 @@ func TestBillingLink_OffWithoutConfig(t *testing.T) {
 	tok := migrationToken(t, linkUser)
 	t.Setenv("BILLING_SERVICE_TOKEN", strings.Repeat("k", 40))
 	t.Setenv("BILLING_URL", "")
-	if w := postLink(t, newLinkRouter(true), tok, `{"action":"portal"}`); w.Code != http.StatusNotFound {
+	if w := postLink(t, newLinkRouter(true), tok); w.Code != http.StatusNotFound {
 		t.Fatalf("without BILLING_URL = %d, want 404", w.Code)
 	}
 	t.Setenv("BILLING_URL", "https://billing.example.com")
 	t.Setenv("BILLING_SERVICE_TOKEN", "")
-	if w := postLink(t, newLinkRouter(true), tok, `{"action":"portal"}`); w.Code != http.StatusNotFound {
+	if w := postLink(t, newLinkRouter(true), tok); w.Code != http.StatusNotFound {
 		t.Fatalf("without BILLING_SERVICE_TOKEN = %d, want 404", w.Code)
 	}
 	if err := CheckBillingLinkConfig(); err == nil {
@@ -85,24 +78,13 @@ func TestBillingLink_SignsTheCaller(t *testing.T) {
 	t.Setenv("BILLING_URL", "https://billing.example.com/")
 	r := newLinkRouter(true)
 
-	if w := postLink(t, r, "", `{"action":"portal"}`); w.Code != http.StatusUnauthorized {
+	if w := postLink(t, r, ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous = %d, want 401", w.Code)
 	}
 	tok := migrationToken(t, linkUser)
-	for body, want := range map[string]int{
-		`{"action":"checkout"}`:                  http.StatusBadRequest,
-		`{"action":"checkout","plan_id":"gold"}`: http.StatusBadRequest,
-		`{"action":"refund"}`:                    http.StatusBadRequest,
-		`not json`:                               http.StatusBadRequest,
-	} {
-		if w := postLink(t, r, tok, body); w.Code != want {
-			t.Errorf("%s = %d %s, want %d", body, w.Code, w.Body.String(), want)
-		}
-	}
-
-	w := postLink(t, r, tok, `{"action":"checkout","plan_id":"pro"}`)
+	w := postLink(t, r, tok)
 	if w.Code != http.StatusOK {
-		t.Fatalf("checkout = %d %s", w.Code, w.Body.String())
+		t.Fatalf("link = %d %s", w.Code, w.Body.String())
 	}
 	var out billingLinkResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
@@ -116,11 +98,11 @@ func TestBillingLink_SignsTheCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.UserID != linkUser || c.Email != "ana@example.com" || c.PlanID != "free" || c.Action != "checkout" || c.Target != "pro" {
+	if c.UserID != linkUser || c.Email != "ana@example.com" || c.PlanID != "free" {
 		t.Fatalf("claims = %+v", c)
 	}
 
-	if w := postLink(t, newLinkRouter(false), tok, `{"action":"portal"}`); w.Code != http.StatusForbidden {
+	if w := postLink(t, newLinkRouter(false), tok); w.Code != http.StatusForbidden {
 		t.Fatalf("disabled account = %d, want 403", w.Code)
 	}
 }

@@ -28,19 +28,13 @@ const Version = 1
 // TTL is how long a ticket is valid.
 const TTL = 5 * time.Minute
 
-// Actions the user asks the billing service for.
-const (
-	ActionCheckout = "checkout" // buy a plan (Target)
-	ActionPortal   = "portal"   // manage the subscription: payment method, invoices, cancel
-)
-
 var (
 	ErrMalformed = errors.New("malformed ticket")
 	ErrSignature = errors.New("invalid ticket signature")
 	ErrExpired   = errors.New("expired ticket")
 )
 
-// Claims are what the ticket says about the user and what they want.
+// Claims are what the ticket says about the user.
 type Claims struct {
 	Version   int    `json:"v"`
 	ID        string `json:"jti"`
@@ -48,8 +42,6 @@ type Claims struct {
 	Email     string `json:"email"`
 	Name      string `json:"name,omitempty"`
 	PlanID    string `json:"plan,omitempty"` // the user's current plan
-	Action    string `json:"act"`
-	Target    string `json:"target,omitempty"` // the plan to buy, for checkout
 	IssuedAt  int64  `json:"iat"`
 	ExpiresAt int64  `json:"exp"`
 }

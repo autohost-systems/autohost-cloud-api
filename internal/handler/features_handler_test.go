@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/arturo/autohost-cloud-api/internal/core/identity"
@@ -31,6 +32,7 @@ type featuresBody struct {
 	Experimental           map[string]bool `json:"experimental"`
 	UpgradeRequired        []string        `json:"upgrade_required"`
 	ServerCloudflareTunnel bool            `json:"server_cloudflare_tunnel"`
+	Billing                bool            `json:"billing"`
 }
 
 func getFeatures(t *testing.T, userID string) featuresBody {
@@ -61,6 +63,16 @@ func TestFeaturesHandler_ServerCloudflareTunnel(t *testing.T) {
 		t.Setenv("CLOUDFLARE_SERVER_TUNNEL_ENABLED", env)
 		if got := getFeatures(t, "someone").ServerCloudflareTunnel; got != want {
 			t.Errorf("CLOUDFLARE_SERVER_TUNNEL_ENABLED=%q: server_cloudflare_tunnel = %v, want %v", env, got, want)
+		}
+	}
+}
+
+func TestFeaturesHandler_Billing(t *testing.T) {
+	t.Setenv("BILLING_SERVICE_TOKEN", strings.Repeat("k", 40))
+	for env, want := range map[string]bool{"": false, "https://billing.example.com": true} {
+		t.Setenv("BILLING_URL", env)
+		if got := getFeatures(t, "someone").Billing; got != want {
+			t.Errorf("BILLING_URL=%q: billing = %v, want %v", env, got, want)
 		}
 	}
 }

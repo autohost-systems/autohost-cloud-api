@@ -821,8 +821,8 @@ paths:
         include is reported as off and listed in `upgrade_required`.
       responses:
         "200":
-          description: Every experimental feature and whether the caller can use it, and whether the server
-            runs its own Cloudflare Tunnel.
+          description: Every experimental feature and whether the caller can use it, whether the server runs
+            its own Cloudflare Tunnel, and whether it has a billing service.
           content:
             application/json:
               schema:
@@ -832,6 +832,7 @@ paths:
                   clusters: false
                 upgrade_required: [clusters]
                 server_cloudflare_tunnel: false
+                billing: true
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -7637,29 +7638,12 @@ paths:
     post:
       tags: [Billing]
       operationId: createBillingLink
-      summary: Get a link to buy a plan or manage the subscription
+      summary: Get a link to the billing service
       description: |
         Any signed-in user, with a browser session (not an API token, and not over MCP): the link works for
         whoever opens it. It points to `BILLING_URL/start` with a ticket signed with `BILLING_SERVICE_TOKEN`
-        that names the user, their current plan and the action. The ticket is valid for 5 minutes and once.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [action]
-              properties:
-                action:
-                  type: string
-                  enum: [checkout, portal]
-                  description: "`checkout` buys `plan_id`; `portal` manages the subscription (card, invoices, cancel)."
-                plan_id:
-                  type: string
-                  description: Plan to buy; required for `checkout`.
-            example:
-              action: checkout
-              plan_id: pro
+        that names the user and their current plan. The ticket is valid for 5 minutes and once. What the
+        user can buy, prices and subscriptions belong to the billing service; this API does not know them.
       responses:
         "200":
           description: The link; open it in the browser.
@@ -7678,14 +7662,6 @@ paths:
               example:
                 url: "https://billing.example.com/start?ticket=eyJ2IjoxLCJqdGkiOiI0Zj..."
                 expires_at: "2026-12-20T18:05:00Z"
-        "400":
-          description: Unknown action, or a missing or unknown `plan_id`.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: "unknown plan_id"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -10732,7 +10708,7 @@ components:
     User:
       type: object
       description: A user with their global role, project memberships and per-node permissions.
-      required: [id, email, name, avatar_url, role, is_admin, is_active, created_at, updated_at, projects, node_permissions]
+      required: [id, email, name, avatar_url, role, is_admin, is_active, plan_id, created_at, updated_at, projects, node_permissions]
       properties:
         id:
           type: string
@@ -10754,6 +10730,9 @@ components:
           type: string
           format: uuid
           description: Admin who created the account; absent for self-registered users.
+        plan_id:
+          type: [string, "null"]
+          description: The user's plan; null when they have none, so no limits apply.
         created_at:
           type: string
           format: date-time
@@ -11422,7 +11401,7 @@ components:
           format: date-time
     ServerFeatures:
       type: object
-      required: [experimental, upgrade_required, server_cloudflare_tunnel]
+      required: [experimental, upgrade_required, server_cloudflare_tunnel, billing]
       properties:
         experimental:
           type: object
@@ -11440,6 +11419,10 @@ components:
           type: boolean
           description: Whether the API runs its own Cloudflare Tunnel (`/v1/cloudflare-tunnel`,
             `CLOUDFLARE_SERVER_TUNNEL_ENABLED`).
+        billing:
+          type: boolean
+          description: Whether a billing service manages the users' plans (`BILLING_URL`), so
+            `POST /v1/billing/link` works.
     CreateDBReplicationEndpointRequest:
       type: object
       required: [node_id]

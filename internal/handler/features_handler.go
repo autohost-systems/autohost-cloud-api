@@ -35,6 +35,8 @@ type featuresResponse struct {
 	UpgradeRequired []string `json:"upgrade_required"`
 	// ServerCloudflareTunnel is whether the API runs its own Cloudflare Tunnel (/v1/cloudflare-tunnel).
 	ServerCloudflareTunnel bool `json:"server_cloudflare_tunnel"`
+	// Billing is whether a billing service manages the users' plans, so POST /v1/billing/link works.
+	Billing bool `json:"billing"`
 }
 
 // Get lists the experimental features and whether the caller can use each.
@@ -46,6 +48,7 @@ func (h *FeaturesHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	out := featuresResponse{
 		Experimental: experimental.Status(), UpgradeRequired: []string{}, ServerCloudflareTunnel: servertunnel.Enabled(),
+		Billing: billingURL() != "",
 	}
 	for key, on := range out.Experimental {
 		if !on {

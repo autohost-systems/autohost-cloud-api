@@ -4,7 +4,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -14,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arturo/autohost-cloud-api/internal/core/identity"
 	"github.com/arturo/autohost-cloud-api/internal/handler/middleware"
 	"github.com/arturo/autohost-cloud-api/internal/handler/response"
 	"github.com/arturo/autohost-cloud-api/internal/platform/billingticket"
@@ -75,42 +73,13 @@ type billingLinkResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// POST /v1/billing/link  {"action": "checkout", "plan_id": "pro"} or {"action": "portal"}
+// POST /v1/billing/link
+// Only says who the user is: what is for sale, prices and subscriptions belong to the billing service.
 func (h *InternalBillingHandler) CreateLink(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.RequireUserID(w, r)
 	if !ok {
 		return
 	}
-	var in struct {
-		Action string `json:"action"`
-		PlanID string `json:"plan_id"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		response.RespondError(w, http.StatusBadRequest, "invalid JSON body")
-		return
-	}
-	in.PlanID = strings.TrimSpace(in.PlanID)
-	switch in.Action {
-	case billingticket.ActionCheckout:
-		if in.PlanID == "" {
-			response.RespondError(w, http.StatusBadRequest, "plan_id required")
-			return
-		}
-		if _, err := h.plans.GetPlan(in.PlanID); errors.Is(err, identity.ErrPlanNotFound) {
-			response.RespondError(w, http.StatusBadRequest, "unknown plan_id")
-			return
-		} else if err != nil {
-			log.Printf("[ERROR] billing link: load plan %q: %v", in.PlanID, err)
-			response.RespondError(w, http.StatusInternalServerError, "internal error")
-			return
-		}
-	case billingticket.ActionPortal:
-		in.PlanID = ""
-	default:
-		response.RespondError(w, http.StatusBadRequest, "action must be checkout or portal")
-		return
-	}
-
 	u, found := h.user(w, userID)
 	if !found {
 		return
@@ -119,7 +88,7 @@ func (h *InternalBillingHandler) CreateLink(w http.ResponseWriter, r *http.Reque
 		response.RespondError(w, http.StatusForbidden, "account disabled")
 		return
 	}
-	c := billingticket.Claims{UserID: u.ID, Email: u.Email, Action: in.Action, Target: in.PlanID}
+	c := billingticket.Claims{UserID: u.ID, Email: u.Email}
 	if u.Name != nil {
 		c.Name = *u.Name
 	}
