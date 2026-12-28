@@ -45,6 +45,7 @@ type UserModel struct {
 	Role            string    `db:"role"`
 	IsActive        bool      `db:"is_active"`
 	CreatedBy       *string   `db:"created_by"`
+	PlanID          *string   `db:"plan_id"`
 	PasswordHash    *string   `db:"password_hash"`
 	OAuthProvider   *string   `db:"oauth_provider"`
 	OAuthProviderID *string   `db:"oauth_provider_id"`

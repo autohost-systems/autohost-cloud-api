@@ -26,7 +26,7 @@ func NewRBACRepository(db *sqlx.DB) *RBACRepository {
 func (r *RBACRepository) ListUsers() ([]*identity.User, error) {
 	var models []UserModel
 	err := r.db.SelectContext(context.Background(), &models, `
-		SELECT id, email, name, avatar_url, role, is_active, created_by, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at
+		SELECT id, email, name, avatar_url, role, is_active, created_by, plan_id, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at
 		FROM users
 		ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, created_at ASC`)
 	if err != nil {
@@ -42,7 +42,7 @@ func (r *RBACRepository) ListUsers() ([]*identity.User, error) {
 func (r *RBACRepository) GetUserByID(ctx context.Context, id string) (*identity.User, error) {
 	var model UserModel
 	err := r.db.GetContext(ctx, &model, `
-		SELECT id, email, name, avatar_url, role, is_active, created_by, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at
+		SELECT id, email, name, avatar_url, role, is_active, created_by, plan_id, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at
 		FROM users
 		WHERE id = $1`, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -57,7 +57,7 @@ func (r *RBACRepository) GetUserByID(ctx context.Context, id string) (*identity.
 func (r *RBACRepository) GetUserByEmail(email string) (*identity.User, error) {
 	var model UserModel
 	err := r.db.GetContext(context.Background(), &model, `
-		SELECT id, email, name, avatar_url, role, is_active, created_by, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at
+		SELECT id, email, name, avatar_url, role, is_active, created_by, plan_id, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at
 		FROM users
 		WHERE email = $1`, email)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -74,7 +74,7 @@ func (r *RBACRepository) CreateUserWithRole(email, name, passwordHash, role stri
 	err := r.db.GetContext(context.Background(), &model, `
 		INSERT INTO users (email, name, password_hash, role, is_active, created_by, email_verified_at)
 		VALUES ($1, $2, $3, $4, $5, $6, now())
-		RETURNING id, email, name, avatar_url, role, is_active, created_by, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at`,
+		RETURNING id, email, name, avatar_url, role, is_active, created_by, plan_id, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at`,
 		email, name, passwordHash, role, isActive, createdBy)
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func (r *RBACRepository) UpdateUser(id string, email, name, passwordHash, role *
 		    is_active = COALESCE($5, is_active),
 		    updated_at = NOW()
 		WHERE id = $6
-		RETURNING id, email, name, avatar_url, role, is_active, created_by, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at`,
+		RETURNING id, email, name, avatar_url, role, is_active, created_by, plan_id, password_hash, oauth_provider, oauth_provider_id, created_at, updated_at`,
 		email, name, passwordHash, role, isActive, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, identity.ErrUserNotFound

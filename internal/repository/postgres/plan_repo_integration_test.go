@@ -4,6 +4,7 @@
 package postgres
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
@@ -66,6 +67,9 @@ func TestPlanRepository(t *testing.T) {
 	}
 	if b, err = repo.UpdatePlan("test-plan-b", identity.PlanInput{Name: "B", IsDefault: true}); err != nil || len(b.Features) != 0 {
 		t.Fatalf("update dropping features: %+v, %v", b, err)
+	}
+	if u, err := NewRBACRepository(db).GetUserByID(context.Background(), userID); err != nil || u.PlanID == nil || *u.PlanID != "test-plan-a" {
+		t.Fatalf("user's plan_id: %+v, %v", u, err)
 	}
 	if a, _ := repo.GetPlan("test-plan-a"); a.IsDefault || a.UsersCount != 1 {
 		t.Fatalf("old default: %+v", a)

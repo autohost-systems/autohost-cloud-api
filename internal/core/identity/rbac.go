@@ -65,6 +65,7 @@ type UserWithPermissions struct {
 	IsAdmin         bool                   `json:"is_admin"`
 	IsActive        bool                   `json:"is_active"`
 	CreatedBy       *string                `json:"created_by,omitempty"`
+	PlanID          *string                `json:"plan_id"` // nil = no plan, so no limits
 	CreatedAt       time.Time              `json:"created_at"`
 	UpdatedAt       time.Time              `json:"updated_at"`
 	Projects        []*ProjectMembership   `json:"projects"`
@@ -237,6 +238,7 @@ func (s *RBACService) enrichUser(u *User) (*UserWithPermissions, error) {
 		IsAdmin:         role == RoleAdmin,
 		IsActive:        u.IsActive,
 		CreatedBy:       u.CreatedBy,
+		PlanID:          u.PlanID,
 		CreatedAt:       u.CreatedAt,
 		UpdatedAt:       u.UpdatedAt,
 		Projects:        projects,

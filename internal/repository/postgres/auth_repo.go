@@ -292,6 +292,7 @@ func userModelToDomain(m *UserModel) *identity.User {
 		Role:            m.Role,
 		IsActive:        m.IsActive,
 		CreatedBy:       m.CreatedBy,
+		PlanID:          m.PlanID,
 		PasswordHash:    m.PasswordHash,
 		OAuthProvider:   m.OAuthProvider,
 		OAuthProviderID: m.OAuthProviderID,
