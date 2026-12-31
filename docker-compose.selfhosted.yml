@@ -99,6 +99,7 @@ services:
       # Subscriptions (compose.billing.yml): the billing service's public URL and the token it shares with the API
       BILLING_URL: ${BILLING_URL:-}
       BILLING_SERVICE_TOKEN: ${BILLING_SERVICE_TOKEN:-}
+      # Google sign-in: the OAuth client ID, also in the web service below with its secret
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     volumes:
       - ${AUTOHOST_STORAGE_DIR:-/var/lib/autohost}:/var/lib/autohost
@@ -121,3 +122,6 @@ services:
       PUBLIC_API_URL: ${API_PUBLIC_URL:-}
       # Session cookies only over HTTPS: true behind Caddy
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Google sign-in; the client's redirect URI is <panel URL>/api/auth/google/callback
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}

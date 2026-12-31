@@ -23,6 +23,8 @@
 #   ALLOW_REGISTRATION, REQUIRE_EMAIL_VERIFICATION, REQUIRE_TERMS_ACCEPTANCE (true/false), SMTP_HOST,
 #                      SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM: sign-up and email (DigitalOcean
 #                      blocks 25/465/587: use 2525)
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET   Sign in with Google: an OAuth client of type "Web application"
+#                      with the redirect URI https://<PANEL_DOMAIN>/api/auth/google/callback
 #   EXPERIMENTAL_FEATURES        e.g. clusters, or all
 #   API_DOCS_ENABLED=true        Serve the API reference at /docs
 #   CLOUDFLARE_SERVER_TUNNEL_ENABLED=true
@@ -52,6 +54,7 @@ SETTINGS=(
     PANEL_DOMAIN API_DOMAIN ACME_EMAIL
     ALLOW_REGISTRATION REQUIRE_EMAIL_VERIFICATION REQUIRE_TERMS_ACCEPTANCE
     SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM
+    GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET
     EXPERIMENTAL_FEATURES API_DOCS_ENABLED CLOUDFLARE_SERVER_TUNNEL_ENABLED
     BILLING_ENABLED BILLING_DOMAIN BILLING_VERSION
     STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET PLAN_PRICES FALLBACK_PLAN
@@ -325,6 +328,20 @@ configure_settings() {
             error "REQUIRE_EMAIL_VERIFICATION=true needs PANEL_DOMAIN (or FRONTEND_URL in $ENV_FILE) for the links"
             exit 1
         fi
+    fi
+
+    if [[ -n "$PANEL_DOMAIN" ]]; then
+        [[ "$ASK" == true ]] && echo "  Google sign-in redirect URI: https://${PANEL_DOMAIN}/api/auth/google/callback" >&2
+        ask GOOGLE_CLIENT_ID "Google OAuth client ID (empty = no Google sign-in)" ""
+    else
+        ask GOOGLE_CLIENT_ID "" ""
+    fi
+    if [[ -n "$GOOGLE_CLIENT_ID" ]]; then
+        ask GOOGLE_CLIENT_SECRET "Its client secret" "" secret
+        [[ "$GOOGLE_CLIENT_ID" == *.apps.googleusercontent.com ]] || { error "GOOGLE_CLIENT_ID must end in .apps.googleusercontent.com"; exit 1; }
+        [[ -n "$GOOGLE_CLIENT_SECRET" ]] || { error "GOOGLE_CLIENT_ID needs GOOGLE_CLIENT_SECRET"; exit 1; }
+    else
+        ask GOOGLE_CLIENT_SECRET "" ""
     fi
 
     [[ "$ASK" == true ]] && echo -e "${BOLD}Features${NC}" >&2
