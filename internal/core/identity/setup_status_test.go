@@ -139,13 +139,13 @@ func TestSelfHostedSetupAndRegistrationLock(t *testing.T) {
 	}
 
 	// 5. Unknown user attempts Google OAuth signup -> blocked with ErrRegistrationDisabled
-	_, err = svc.LoginOAuth("stranger@gmail.com", "Stranger", "google", "g-123")
+	_, err = svc.LoginOAuth("stranger@gmail.com", "Stranger", "google", "g-123", false)
 	if !errors.Is(err, ErrRegistrationDisabled) {
 		t.Fatalf("expected ErrRegistrationDisabled for unknown OAuth user, got: %v", err)
 	}
 
 	// 6. Existing admin logs in with Google OAuth -> succeeds!
-	u, err := svc.LoginOAuth("admin@homelab.local", "Admin", "google", "g-admin")
+	u, err := svc.LoginOAuth("admin@homelab.local", "Admin", "google", "g-admin", false)
 	if err != nil || u == nil || u.ID != firstID {
 		t.Fatalf("expected existing admin to log in via Google OAuth, got user=%v err=%v", u, err)
 	}

@@ -241,7 +241,7 @@ func TestEmailVerification_GoogleDropsAnUnverifiedPassword(t *testing.T) {
 	h := newVerifyHarness(t, true)
 	h.svc.Register("admin@example.com", "Admin", "Admin-pass-1")
 	h.svc.Register("ana@example.com", "Eve", "Eve-pass-1")
-	if _, err := h.svc.LoginOAuth("ana@example.com", "Ana", "google", "g-ana"); err != nil {
+	if _, err := h.svc.LoginOAuth("ana@example.com", "Ana", "google", "g-ana", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.svc.LoginAndIssue("ana@example.com", "Eve-pass-1", "", ""); !errors.Is(err, ErrInvalidCredentials) {
@@ -253,7 +253,7 @@ func TestEmailVerification_GoogleDropsAnUnverifiedPassword(t *testing.T) {
 	// A verified account keeps its password when it links Google.
 	hash, _ := platform.HashPassword("Admin-pass-1")
 	h.auth.users["admin@example.com"].PasswordHash = &hash
-	h.svc.LoginOAuth("admin@example.com", "Admin", "google", "g-admin")
+	h.svc.LoginOAuth("admin@example.com", "Admin", "google", "g-admin", false)
 	if _, err := h.svc.LoginAndIssue("admin@example.com", "Admin-pass-1", "", ""); err != nil {
 		t.Fatalf("verified account lost its password: %v", err)
 	}

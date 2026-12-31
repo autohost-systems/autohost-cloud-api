@@ -353,15 +353,25 @@ func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) OAuthGoogle(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDToken string `json:"id_token"`
+		// AcceptTerms: the user came from the sign-up page, which says what signing up accepts.
+		AcceptTerms bool `json:"accept_terms"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.IDToken == "" {
 		response.RespondError(w, http.StatusBadRequest, "id_token required")
 		return
 	}
 
-	pair, err := h.service.OAuthLoginAndIssue(body.IDToken, r.UserAgent(), clientIP(r))
+	pair, err := h.service.OAuthLoginAndIssue(body.IDToken, body.AcceptTerms, r.UserAgent(), clientIP(r))
 	if errors.Is(err, identity.ErrRegistrationDisabled) {
 		response.RespondError(w, http.StatusForbidden, "public registration is disabled on this server")
+		return
+	}
+	if errors.Is(err, identity.ErrTermsNotAccepted) {
+		response.RespondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if errors.Is(err, identity.ErrUserDeactivated) {
+		response.RespondError(w, http.StatusForbidden, "user account is deactivated")
 		return
 	}
 	if err != nil {

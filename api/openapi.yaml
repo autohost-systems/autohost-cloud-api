@@ -1264,6 +1264,13 @@ paths:
                 id_token:
                   type: string
                   description: ID token returned by Google Identity Services.
+                accept_terms:
+                  type: boolean
+                  default: false
+                  description: |
+                    The user accepted the terms of service and privacy policy; the date is stored. Only used
+                    when the account is created: required then if `terms_required` in
+                    `GET /v1/auth/setup-status` is true.
       responses:
         "200":
           description: Signed in.
@@ -1272,21 +1279,34 @@ paths:
               schema:
                 $ref: "#/components/schemas/TokenPair"
         "400":
-          description: Malformed JSON or `id_token` missing.
+          description: |
+            Malformed JSON, `id_token` missing, or `accept_terms` missing for a new account when the server
+            requires it.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-              example:
-                error: "id_token required"
+              examples:
+                missingToken:
+                  value:
+                    error: "id_token required"
+                termsNotAccepted:
+                  value:
+                    error: "you must accept the terms of service and privacy policy"
         "403":
-          description: The account does not exist and public registration is disabled.
+          description: |
+            The account does not exist and public registration is disabled, or an admin has deactivated it.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-              example:
-                error: "public registration is disabled on this server"
+              examples:
+                registrationDisabled:
+                  value:
+                    error: "public registration is disabled on this server"
+                deactivated:
+                  value:
+                    error: "user account is deactivated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":

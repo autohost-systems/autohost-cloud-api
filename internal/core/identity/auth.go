@@ -353,13 +353,21 @@ func (s *AuthService) RevokeToken(plainToken string) {
 // LoginOAuth busca o crea un usuario mediante proveedor OAuth y emite tokens.
 // Si ya existe un usuario administrador y ALLOW_REGISTRATION no está activo,
 // permite iniciar sesión a cuentas existentes pero bloquea el alta de cuentas nuevas.
-func (s *AuthService) LoginOAuth(email, name, provider, providerID string) (*User, error) {
-	existing, _ := s.repo.FindUserByEmail(email)
+// acceptedTerms only matters for a new account: it must be true when the server requires the terms, and the
+// acceptance is stored. A deactivated account cannot sign in.
+func (s *AuthService) LoginOAuth(email, name, provider, providerID string, acceptedTerms bool) (*User, error) {
+	existing, err := s.repo.FindUserByEmail(email)
+	if err != nil {
+		return nil, err
+	}
 	if existing != nil {
+		if deactivated(existing) {
+			return nil, ErrUserDeactivated
+		}
 		if err := s.trustOAuthEmail(existing); err != nil {
 			return nil, err
 		}
-		return s.repo.FindOrCreateOAuthUser(email, name, provider, providerID)
+		return s.oauthUser(email, name, provider, providerID)
 	}
 
 	s.signupMu.Lock()
@@ -372,10 +380,18 @@ func (s *AuthService) LoginOAuth(email, name, provider, providerID string) (*Use
 	if count > 0 && !isRegistrationExplicitlyAllowed() {
 		return nil, ErrRegistrationDisabled
 	}
+	if count > 0 && termsAcceptanceRequired() && !acceptedTerms {
+		return nil, ErrTermsNotAccepted
+	}
 
-	user, err := s.repo.FindOrCreateOAuthUser(email, name, provider, providerID)
+	user, err := s.oauthUser(email, name, provider, providerID)
 	if err != nil {
 		return nil, err
+	}
+	if user != nil {
+		if err := s.recordTerms(user.ID, acceptedTerms); err != nil {
+			return nil, err
+		}
 	}
 
 	if count == 0 && user != nil && s.onFirstUserCreated != nil {
@@ -390,14 +406,29 @@ func (s *AuthService) LoginOAuth(email, name, provider, providerID string) (*Use
 	return user, nil
 }
 
+// oauthUser finds or creates the provider's account. The provider ID may belong to an account with another
+// email than the one checked before, so whether it is active is checked here too.
+func (s *AuthService) oauthUser(email, name, provider, providerID string) (*User, error) {
+	user, err := s.repo.FindOrCreateOAuthUser(email, name, provider, providerID)
+	if err != nil {
+		return nil, err
+	}
+	if user != nil && deactivated(user) {
+		return nil, ErrUserDeactivated
+	}
+	return user, nil
+}
+
+func deactivated(u *User) bool { return u.Role != "" && !u.IsActive }
+
 // OAuthLoginAndIssue verifica un ID token de Google y emite tokens.
-func (s *AuthService) OAuthLoginAndIssue(idToken, ua, ip string) (TokenPair, error) {
+func (s *AuthService) OAuthLoginAndIssue(idToken string, acceptedTerms bool, ua, ip string) (TokenPair, error) {
 	claims, err := platform.VerifyGoogleIDToken(idToken)
 	if err != nil {
 		return TokenPair{}, err
 	}
 
-	user, err := s.LoginOAuth(claims.Email, claims.Name, "google", claims.Sub)
+	user, err := s.LoginOAuth(claims.Email, claims.Name, "google", claims.Sub, acceptedTerms)
 	if err != nil {
 		return TokenPair{}, err
 	}
